@@ -1,11 +1,13 @@
-# ── Dependencies ──────────────────────────────────────────────
+# ── Dependencies ─────────────────────────────────────────────
 node_modules/
 vendor/
 
-# ── Build output ─────────────────────────────────────────────
+# ── Build output & compiler caches ───────────────────────────
 dist/
 dist-ssr/
 build/
+*.tsbuildinfo
+.oxlintcache
 *.exe
 *.exe~
 *.dll
@@ -39,6 +41,18 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# ── Test, coverage & E2E artifacts ───────────────────────────
+coverage/
+.nyc_output/
+*.lcov
+playwright-report/
+blob-report/
+test-results/
+playwright/.cache/
+cypress/videos/
+cypress/screenshots/
+cypress/downloads/
+
 # ── Editor & OS ──────────────────────────────────────────────
 .vscode/*
 !.vscode/extensions.json
@@ -50,19 +64,18 @@ Thumbs.db
 *.ntvs*
 *.njsproj
 *.sln
-
-# ── Test & coverage ──────────────────────────────────────────
-coverage/
-.nyc_output/
-*.lcov
-
-# ── Misc ─────────────────────────────────────────────────────
 *.local
+
+# ── Miscellaneous artifacts ──────────────────────────────────
 .cache/
 .temp/
 tmp/
+*.bak
+*.orig
+*.rej
 
 # ── Tooling / agent caches ───────────────────────────────────
 .codegraph/
 .omp/
 .taste-skill/
+.opencode/export/
