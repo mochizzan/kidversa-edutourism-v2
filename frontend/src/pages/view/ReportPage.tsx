@@ -6,7 +6,7 @@
  * `TOKEN_INVALID`) is terminal: the identical "link invalid" view renders and
  * the stream closes (cleanup on the `invalid` state flip). No polling.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Alert, Button, Result } from 'antd'
@@ -14,14 +14,8 @@ import PageHeader from '../../components/PageHeader'
 import PageSkeleton from '../../components/PageSkeleton'
 import { api, ApiError } from '../../lib/api'
 import { usePublicStream } from '../../lib/list'
-import { exportReport } from '../../report/export'
-import ReportView from '../../report/ReportView'
+import ReportPreview from '../../report/ReportPreview'
 import type { ReportData } from '../../report/types'
-
-/** CSS 1mm = 96/25.4px — matches the fixed 210×297mm page box exactly. */
-const MM = 96 / 25.4
-const PAGE_W = 210 * MM
-const PAGE_H = 297 * MM
 
 export default function ReportPage() {
   const { t } = useTranslation()
@@ -31,11 +25,8 @@ export default function ReportPage() {
   const [data, setData] = useState<ReportData | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [invalid, setInvalid] = useState(false)
-  const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const revokedRef = useRef(false)
-  const boxRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
 
   const load = useCallback(async () => {
     try {
@@ -68,34 +59,14 @@ export default function ReportPage() {
     },
   )
 
-  // Screen preview: scale the fixed A4 node to the available width (aspect kept).
-  useLayoutEffect(() => {
-    const box = boxRef.current
-    if (!box) return
-    const update = () => setScale(Math.min(1, box.clientWidth / PAGE_W))
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [data])
-
-  const download = async (kind: 'png' | 'pdf') => {
-    if (!data) return
-    setExporting(kind)
-    setExportError(null)
-    try {
-      await exportReport(kind, {
-        childName: data.child.name,
-        topicName: data.topic.name,
-        sessionDate: data.session.date,
-      })
-    } catch (e) {
-      setExportError(
-        e instanceof ApiError ? t(`errors.${e.code}`, { defaultValue: e.message }) : t('errors.INTERNAL'),
-      )
-    } finally {
-      setExporting(null)
-    }
+  // Export errors keep the page's inline Alert presentation; the shared
+  // preview owns the buttons, busy state and the exportReport call itself.
+  const onExportError = (error: unknown) => {
+    setExportError(
+      error instanceof ApiError
+        ? t(`errors.${error.code}`, { defaultValue: error.message })
+        : t('errors.INTERNAL'),
+    )
   }
 
   if (!token || invalid) {
@@ -122,35 +93,20 @@ export default function ReportPage() {
       <PageHeader
         title={t('report:public.reportTitle', { child: data.child.name })}
         description={`${data.session.name} · ${data.session.date}`}
-        actions={
-          <>
-            <Button disabled={exporting !== null} loading={exporting === 'png'} onClick={() => void download('png')}>
-              {t('report:export.png')}
-            </Button>
-            <Button disabled={exporting !== null} loading={exporting === 'pdf'} onClick={() => void download('pdf')}>
-              {t('report:export.pdf')}
-            </Button>
-          </>
-        }
       />
       {exportError && (
         <Alert type="error" showIcon message={exportError} closable style={{ marginBottom: 16 }} />
       )}
-      <div ref={boxRef}>
-        <div
-          style={{
-            width: PAGE_W * scale,
-            height: PAGE_H * scale,
-            margin: '0 auto',
-            overflow: 'hidden',
-            border: '1px solid var(--kv-border)',
-          }}
-        >
-          <div style={{ width: PAGE_W, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-            <ReportView data={data} />
-          </div>
-        </div>
-      </div>
+      <ReportPreview
+        data={data}
+        exportMeta={{
+          childName: data.child.name,
+          topicName: data.topic.name,
+          sessionDate: data.session.date,
+        }}
+        labels={{ png: t('report:export.png'), pdf: t('report:export.pdf') }}
+        onExportError={onExportError}
+      />
     </div>
   )
 }

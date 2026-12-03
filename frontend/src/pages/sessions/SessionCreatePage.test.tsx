@@ -398,6 +398,76 @@ describe('form session wizard groups step', () => {
   })
 })
 
+describe('session brand logo', () => {
+  it('uploads the logo BEFORE create and sends the returned path in the create payload', async () => {
+    const cap = capture()
+    const order: string[] = []
+    server.use(
+      http.get('/api/programs', () =>
+        paged([{ id: 1, name: 'Eksplorasi Kota', eligible: true }], { page: 1, per_page: 1000, total: 1 }),
+      ),
+      http.get('/api/children', () => paged([], { page: 1, per_page: 1000, total: 0 })),
+      usersHandler(),
+      http.post('/api/sessions/logo', async ({ request }) => {
+        order.push('logo')
+        // jsdom rewrites a File into a Blob named "blob" and Node's
+        // formData() parser rejects jsdom Files — assert the wire part instead.
+        expect(await request.text()).toContain('name="file"')
+        return HttpResponse.json({
+          data: { path: '1/session-logos/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png' },
+        })
+      }),
+      http.post('/api/sessions', async ({ request }) => {
+        order.push('create')
+        cap.calls += 1
+        cap.body = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json({ data: { session_id: 42 } })
+      }),
+    )
+    const user = userEvent.setup()
+    const view = renderApp(null, {
+      routes: ROUTES,
+      route: '/sessions/new',
+      session: makeLoginData({ user: makeUser({ role: 'ADMIN' }) }),
+    })
+
+    await pickProgram(user)
+    await fillMeta(user)
+    await user.upload(
+      view.container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File(['logo-bytes'], 'brand.png', { type: 'image/png' }),
+    )
+    expect(await screen.findByText('brand.png')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Lanjut/ }))
+    await user.click(screen.getByRole('button', { name: 'Buat sesi' }))
+
+    await screen.findByText('SESSION DETAIL 42')
+    expect(order).toEqual(['logo', 'create'])
+    expect(cap.body).toMatchObject({
+      logo_path: '1/session-logos/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png',
+    })
+  })
+
+  it('keeps the create payload logo-free when no file is chosen', async () => {
+    const cap = capture()
+    server.use(...baseHandlers(cap, () => HttpResponse.json({ data: { session_id: 42 } })))
+    const user = userEvent.setup()
+    renderApp(null, {
+      routes: ROUTES,
+      route: '/sessions/new',
+      session: makeLoginData({ user: makeUser({ role: 'ADMIN' }) }),
+    })
+
+    await pickProgram(user)
+    await fillMeta(user)
+    await user.click(screen.getByRole('button', { name: /Lanjut/ }))
+    await user.click(screen.getByRole('button', { name: 'Buat sesi' }))
+
+    await screen.findByText('SESSION DETAIL 42')
+    expect(cap.body).not.toHaveProperty('logo_path')
+  })
+})
+
 describe('form session wizard SSE refetch (02§2c)', () => {
   it('program.changed refetches the program select; child.changed the children list', async () => {
     let programCalls = 0

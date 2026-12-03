@@ -11,7 +11,7 @@
  * child route; `stid` rides along so an old topic link still lands on the right
  * topic.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { Alert, Select } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { ArrowRightOutlined } from '@ant-design/icons'
@@ -54,6 +54,25 @@ export default function GalleryPage() {
   useEffect(() => {
     if (deleted) navigate('/sessions', { replace: true })
   }, [deleted, navigate])
+
+  // DataTable renders record cards below its own container threshold. Only a
+  // real <tr> needs a keyboard path — cards already carry real links, so the
+  // focusable row role must not leak onto the <li> in that mode.
+  const [tableHost, setTableHost] = useState<HTMLDivElement | null>(null)
+  const [recordMode, setRecordMode] = useState(false)
+  useEffect(() => {
+    if (!tableHost) return
+    const sync = () => setRecordMode(tableHost.querySelector('.kv-table--records') !== null)
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(tableHost, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    })
+    return () => observer.disconnect()
+  }, [tableHost])
 
   // Own groups only: FAS foreign groups arrive reduced (no members), so they
   // must never appear as an empty row in this directory.
@@ -109,6 +128,33 @@ export default function GalleryPage() {
   }
 
   const childPath = (childId: number) => `/sessions/${sid}/gallery/children/${childId}`
+
+  const rowProps = (row: GalleryChild) => {
+    const path = childPath(row.child_id)
+    const fromLink = (target: EventTarget | null) =>
+      Boolean((target as HTMLElement | null)?.closest('a, button'))
+    return {
+      className: 'kv-gallery-row',
+      onClick: (event: MouseEvent<HTMLElement>) => {
+        // The name link and the row action already navigate; a click on
+        // either must not count twice.
+        if (fromLink(event.target)) return
+        navigate(path)
+      },
+      ...(recordMode
+        ? {}
+        : {
+            tabIndex: 0,
+            role: 'link',
+            onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return
+              if (fromLink(event.target)) return
+              event.preventDefault()
+              navigate(path)
+            },
+          }),
+    }
+  }
 
   const columns: ColumnsType<GalleryChild> = [
     {
@@ -173,32 +219,26 @@ export default function GalleryPage() {
         </FilterBar>
       ) : null}
 
-      <DataTable<GalleryChild>
-        rowKey="child_id"
-        columns={columns}
-        dataSource={visible}
-        pagination={false}
-        scroll={{ x: 880 }}
-        onRow={(row) => ({
-          className: 'kv-gallery-row',
-          onClick: (event) => {
-            // The name link and the row action already navigate; a click on
-            // either must not count twice.
-            if ((event.target as HTMLElement).closest('a, button')) return
-            navigate(childPath(row.child_id))
-          },
-        })}
-        empty={
-          children.length === 0 ? (
-            <EmptyState
-              title={t('gallery.noChildrenTitle')}
-              description={t('gallery.noChildrenDesc')}
-            />
-          ) : (
-            <EmptyState title={t('gallery.groupEmpty')} />
-          )
-        }
-      />
+      <div ref={setTableHost}>
+        <DataTable<GalleryChild>
+          rowKey="child_id"
+          columns={columns}
+          dataSource={visible}
+          pagination={false}
+          scroll={{ x: 880 }}
+          onRow={rowProps}
+          empty={
+            children.length === 0 ? (
+              <EmptyState
+                title={t('gallery.noChildrenTitle')}
+                description={t('gallery.noChildrenDesc')}
+              />
+            ) : (
+              <EmptyState title={t('gallery.groupEmpty')} />
+            )
+          }
+        />
+      </div>
     </>
   )
 }

@@ -1,0 +1,41 @@
+/*
+ * Page-local touch rules for the consent list. The `rowSelection` config and
+ * the `actions` column key stay untouched — the shared DataTable/RecordList
+ * renderer owns table ↔ card switching and the select-all flow.
+ */
+
+@media (max-width: 768px) {
+  .kv-consent-list .kv-filterbar__row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-consent-list .kv-filterbar__clear.ant-btn {
+    align-self: flex-start;
+  }
+
+  .kv-consent-list .kv-consent-list__bulk {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-consent-list .kv-consent-list__bulk .ant-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  /* antd's checkbox <label> is the click target: grow the label itself in the
+     table header, on each row and in the record-card renderer. */
+  .kv-consent-list .ant-table-selection-column .ant-checkbox-wrapper,
+  .kv-consent-list .kv-record-toolbar__select .ant-checkbox-wrapper,
+  .kv-consent-list .kv-record-card__select .ant-checkbox-wrapper {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

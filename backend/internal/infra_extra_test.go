@@ -142,8 +142,8 @@ func TestInxMigrateAppliesPendingMigrationAndRecordsVersion(t *testing.T) {
 		InxMySQLStep{Match: "SELECT version FROM migrations", Resp: InxMyTable([]string{"version"})},
 		InxMySQLStep{Match: "CREATE TABLE IF NOT EXISTS tenants"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
-		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename and
-		// 0005_mission_body_removal are also pending (the real migrations dir).
+		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename,
+		// 0005_mission_body_removal and 0006_session_logo are also pending.
 		InxMySQLStep{Match: "ADD COLUMN photo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN impersonated_by"},
@@ -151,6 +151,8 @@ func TestInxMigrateAppliesPendingMigrationAndRecordsVersion(t *testing.T) {
 		InxMySQLStep{Match: "RENAME TABLE tenants TO schools"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "DROP COLUMN body"},
+		InxMySQLStep{Match: "INSERT INTO migrations"},
+		InxMySQLStep{Match: "ADD COLUMN logo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "RELEASE_LOCK", Resp: InxMyTable([]string{"r"}, []*string{new("1")})},
 	)
@@ -173,8 +175,8 @@ func TestInxMigrateSkipsAlreadyAppliedVersion(t *testing.T) {
 		InxMySQLStep{Match: "CREATE TABLE IF NOT EXISTS migrations"},
 		InxMySQLStep{Match: "SELECT version FROM migrations",
 			Resp: InxMyTable([]string{"version"}, []*string{new("1")})},
-		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename and
-		// 0005_mission_body_removal are still pending over the applied 0001.
+		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename,
+		// 0005_mission_body_removal and 0006_session_logo are still pending.
 		InxMySQLStep{Match: "ADD COLUMN photo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN impersonated_by"},
@@ -183,6 +185,8 @@ func TestInxMigrateSkipsAlreadyAppliedVersion(t *testing.T) {
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "DROP COLUMN body"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
+		InxMySQLStep{Match: "ADD COLUMN logo_path"},
+		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "RELEASE_LOCK", Resp: InxMyTable([]string{"r"}, []*string{new("1")})},
 	)
 
@@ -190,8 +194,8 @@ func TestInxMigrateSkipsAlreadyAppliedVersion(t *testing.T) {
 	srv.RequireDone(t)
 	require.NotContains(t, srv.Log(), "CREATE TABLE IF NOT EXISTS tenants",
 		"an applied version must never be re-executed")
-	require.Equal(t, 4, strings.Count(strings.Join(srv.Log(), "\n"), "INSERT INTO migrations"),
-		"each pending migration (0002, 0003, 0004, 0005) records its version exactly once")
+	require.Equal(t, 5, strings.Count(strings.Join(srv.Log(), "\n"), "INSERT INTO migrations"),
+		"each pending migration (0002, 0003, 0004, 0005, 0006) records its version exactly once")
 }
 
 func TestInxMigrateLockFailures(t *testing.T) {
@@ -426,8 +430,8 @@ func TestInxMigrateReleaseLockFailureOnlyLogs(t *testing.T) {
 		InxMySQLStep{Match: "CREATE TABLE IF NOT EXISTS migrations"},
 		InxMySQLStep{Match: "SELECT version FROM migrations",
 			Resp: InxMyTable([]string{"version"}, []*string{new("1")})},
-		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename and
-		// 0005_mission_body_removal apply over the applied 0001.
+		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename,
+		// 0005_mission_body_removal and 0006_session_logo apply over 0001.
 		InxMySQLStep{Match: "ADD COLUMN photo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN impersonated_by"},
@@ -435,6 +439,8 @@ func TestInxMigrateReleaseLockFailureOnlyLogs(t *testing.T) {
 		InxMySQLStep{Match: "RENAME TABLE tenants TO schools"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "DROP COLUMN body"},
+		InxMySQLStep{Match: "INSERT INTO migrations"},
+		InxMySQLStep{Match: "ADD COLUMN logo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "RELEASE_LOCK", Resp: InxMyErr(1105, "release died")},
 	)
@@ -468,22 +474,75 @@ func TestInxMigrateConnectionFailures(t *testing.T) {
 // mail.go — resetMailBody (pure)
 // ---------------------------------------------------------------------------
 
-func TestInxResetMailBody(t *testing.T) {
-	require.Equal(t,
-		"Permintaan atur ulang sandi akun Kidversa.\n\n"+
-			"Kode verifikasi: AB12CD34\n"+
-			"Berlaku 15 menit dan hanya dapat dipakai satu kali.\n\n"+
-			"Jika Anda tidak meminta email ini, abaikan saja.\n",
-		resetMailBody("AB12CD34", 15),
-		"the relay copy must match the agreed Indonesian copy verbatim")
+// ---------------------------------------------------------------------------
+// mail.go — redesigned multipart template (pure)
+// ---------------------------------------------------------------------------
 
-	require.Equal(t,
-		"Permintaan atur ulang sandi akun Kidversa.\n\n"+
-			"Kode verifikasi: \n"+
-			"Berlaku 0 menit dan hanya dapat dipakai satu kali.\n\n"+
-			"Jika Anda tidak meminta email ini, abaikan saja.\n",
-		resetMailBody("", 0),
-		"empty inputs must not change the template shape")
+// inxMailTime keeps the request-time cue deterministic in transport tests.
+var inxMailTime = time.Date(2026, 12, 2, 14, 32, 0, 0, time.UTC)
+
+func TestInxRedesignedResetMail(t *testing.T) {
+	m := resetMail{
+		To:          "parent@school.id",
+		Name:        "Siti Aminah",
+		Code:        "AB12CD34",
+		TTLMinutes:  15,
+		RequestedAt: time.Date(2026, 12, 2, 14, 32, 0, 0, time.UTC),
+		Origin:      "kidversa.id",
+	}
+
+	t.Run("plain text carries the same trust cues and the code", func(t *testing.T) {
+		body := resetMailBodyText(m)
+		require.Contains(t, body, "Yth. Siti Aminah,")
+		require.Contains(t, body, "Permintaan dibuat pada 2026-12-02 14:32 UTC melalui kidversa.id.")
+		require.Contains(t, body, "Kode verifikasi Anda:\n\nAB12CD34\n\n")
+		require.Contains(t, body, "selama 15 menit dan hanya dapat digunakan satu kali.")
+		require.Contains(t, body, "akan pernah memintanya")
+		require.Contains(t, body, "Kunjungi kidversa.id dan hubungi administrator sekolah Anda.")
+	})
+
+	t.Run("HTML is accessible, email-safe and carries the code", func(t *testing.T) {
+		body := resetMailBodyHTML(m)
+		require.Contains(t, body, `<html lang="id">`)
+		require.Contains(t, body, `role="presentation"`)
+		require.Contains(t, body, "Yth. Siti Aminah,")
+		require.Contains(t, body, "2026-12-02 14:32 UTC")
+		require.Contains(t, body, ">AB12CD34<")
+		require.Contains(t, body, "Berlaku selama 15 menit")
+		require.NotContains(t, body, "{{", "every placeholder must be rendered")
+		require.NotContains(t, body, "javascript:", "no scripts in an email body")
+	})
+
+	t.Run("a stored name cannot inject markup", func(t *testing.T) {
+		hostile := m
+		hostile.Name = ` <script>alert("x")</script> `
+		body := resetMailBodyHTML(hostile)
+		require.NotContains(t, body, "<script>")
+		require.Contains(t, body, "&lt;script&gt;")
+		require.Contains(t, body, "Yth. &lt;script&gt;")
+	})
+
+	t.Run("multipart message has both alternatives and one boundary set", func(t *testing.T) {
+		msg := resetMailMessage("no-reply@kidversa.id", m, "kv-reset-testboundary")
+		require.Contains(t, msg, "Subject: Kode atur ulang kata sandi akun Kidversa\n")
+		require.Contains(t, msg, `Content-Type: multipart/alternative; boundary="kv-reset-testboundary"`)
+		require.Contains(t, msg, "Content-Type: text/plain; charset=UTF-8")
+		require.Contains(t, msg, "Content-Type: text/html; charset=UTF-8")
+		require.Equal(t, 3, strings.Count(msg, "--kv-reset-testboundary"),
+			"two part delimiters plus one closing delimiter")
+		require.Contains(t, msg, resetMailBodyText(m))
+		require.Contains(t, msg, resetMailBodyHTML(m))
+		require.Contains(t, msg, "AB12CD34", "the code must survive in the wired message")
+	})
+
+	t.Run("name and origin helpers are defensive", func(t *testing.T) {
+		require.Equal(t, "Pengguna", mailName(" \n\t "))
+		require.Equal(t, "Siti Aminah", mailName("  Siti\nAminah  "))
+		require.Equal(t, "kidversa.id", mailOrigin(""))
+		require.Equal(t, "kidversa.id", mailOrigin("::not a url"))
+		require.Equal(t, "localhost:8002", mailOrigin("http://localhost:8002"))
+		require.Equal(t, "kidversa.id", mailOrigin("https://kidversa.id/forgot?x=1"))
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -682,14 +741,14 @@ func TestInxSendResetMail(t *testing.T) {
 	t.Run("no SMTP host returns the exact config error", func(t *testing.T) {
 		s, _ := newTestServer(t)
 		s.cfg.SMTPHost = ""
-		require.EqualError(t, s.sendResetMail(to, code), "smtp not configured")
+		require.EqualError(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime), "smtp not configured")
 	})
 
 	t.Run("dial failure surfaces the address", func(t *testing.T) {
 		s, _ := newTestServer(t)
 		s.cfg.SMTPHost = "127.0.0.1"
 		s.cfg.SMTPPort = "1"
-		err := s.sendResetMail(to, code)
+		err := s.sendResetMail(to, "Siti Aminah", code, inxMailTime)
 		require.ErrorContains(t, err, "127.0.0.1:1",
 			"the dial error must name the configured endpoint")
 	})
@@ -698,18 +757,18 @@ func TestInxSendResetMail(t *testing.T) {
 		srv := InxStartSMTP(t, "554 5.7.1 no service for you")
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
-		err := s.sendResetMail(to, code)
+		err := s.sendResetMail(to, "Siti Aminah", code, inxMailTime)
 		require.ErrorContains(t, err, `554 "5.7.1 no service for you"`)
 		require.Empty(t, srv.Cmds(), "no command may follow a rejected greeting")
 		srv.RequireDone(t)
 	})
 
-	t.Run("happy path delivers the exact message", func(t *testing.T) {
+	t.Run("happy path delivers the multipart message", func(t *testing.T) {
 		srv := InxStartSMTP(t, inxMailScript()...)
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
 
-		require.NoError(t, s.sendResetMail(to, code))
+		require.NoError(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime))
 		require.Equal(t, []string{
 			"EHLO localhost",
 			"MAIL FROM:<" + inxMailFrom + ">",
@@ -719,13 +778,20 @@ func TestInxSendResetMail(t *testing.T) {
 		}, srv.Cmds(), "the full SMTP dialogue must run in order")
 		msgs := srv.Msgs()
 		require.Len(t, msgs, 1)
-		require.Contains(t, msgs[0],
-			"From: "+inxMailFrom+"\r\nTo: "+to+"\r\nSubject: Atur ulang sandi Kidversa\r\n"+
-				"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n",
-			"the RFC-5322 header block must be exact")
-		require.Contains(t, msgs[0],
-			strings.ReplaceAll(resetMailBody(code, 15), "\n", "\r\n"),
-			"the body must carry the code and the configured 15-minute TTL (SMTP dot-writer relays CRLF)")
+		wire := msgs[0]
+		require.Contains(t, wire, "From: "+inxMailFrom+"\r\n")
+		require.Contains(t, wire, "To: "+to+"\r\n")
+		require.Contains(t, wire, "Subject: "+resetMailSubject+"\r\n")
+		require.Contains(t, wire, "MIME-Version: 1.0\r\n")
+		require.Contains(t, wire, `Content-Type: multipart/alternative; boundary="kv-reset-`,
+			"the message must declare a multipart/alternative boundary")
+		require.Contains(t, wire, "Content-Type: text/plain; charset=UTF-8\r\n")
+		require.Contains(t, wire, "Content-Type: text/html; charset=UTF-8\r\n")
+		require.Equal(t, 3, strings.Count(wire, "--kv-reset-"),
+			"two part delimiters plus one closing delimiter")
+		require.Contains(t, wire, "AB12CD34", "the code must reach the wire")
+		require.Contains(t, wire, "Yth. Siti Aminah,")
+		require.Contains(t, wire, "localhost:8002", "the configured origin is the trust cue")
 		srv.RequireDone(t)
 	})
 
@@ -745,7 +811,7 @@ func TestInxSendResetMail(t *testing.T) {
 		s.cfg.SMTPUser = "mailer"
 		s.cfg.SMTPPass = "pw3"
 
-		require.NoError(t, s.sendResetMail(to, code))
+		require.NoError(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime))
 		wantAuth := "AUTH PLAIN " + base64.StdEncoding.EncodeToString([]byte("\x00mailer\x00pw3"))
 		require.Equal(t, []string{
 			"EHLO localhost",
@@ -771,7 +837,7 @@ func TestInxSendResetMail(t *testing.T) {
 		s.cfg.SMTPUser = "mailer"
 		s.cfg.SMTPPass = "wrong"
 
-		err := s.sendResetMail(to, code)
+		err := s.sendResetMail(to, "Siti Aminah", code, inxMailTime)
 		require.ErrorContains(t, err, `535 "5.7.8 bad credentials"`)
 		require.Equal(t, "QUIT", srv.Cmds()[len(srv.Cmds())-1],
 			"a failed AUTH must abort with * then QUIT")
@@ -787,7 +853,7 @@ func TestInxSendResetMail(t *testing.T) {
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
 
-		err := s.sendResetMail(to, code)
+		err := s.sendResetMail(to, "Siti Aminah", code, inxMailTime)
 		require.ErrorContains(t, err, `454 "4.7.0 TLS unavailable"`)
 		require.Equal(t, "STARTTLS", srv.Cmds()[1],
 			"an advertised STARTTLS extension must be attempted")
@@ -802,7 +868,7 @@ func TestInxSendResetMail(t *testing.T) {
 		)
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
-		require.ErrorContains(t, s.sendResetMail(to, code), `550 "5.1.8 sender rejected"`)
+		require.ErrorContains(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime), `550 "5.1.8 sender rejected"`)
 		srv.RequireDone(t)
 	})
 
@@ -815,7 +881,7 @@ func TestInxSendResetMail(t *testing.T) {
 		)
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
-		require.ErrorContains(t, s.sendResetMail(to, code), `550 "5.1.1 unknown recipient"`)
+		require.ErrorContains(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime), `550 "5.1.1 unknown recipient"`)
 		srv.RequireDone(t)
 	})
 
@@ -829,7 +895,7 @@ func TestInxSendResetMail(t *testing.T) {
 		)
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
-		require.ErrorContains(t, s.sendResetMail(to, code), `450 "4.3.1 try later"`)
+		require.ErrorContains(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime), `450 "4.3.1 try later"`)
 		srv.RequireDone(t)
 	})
 
@@ -844,7 +910,7 @@ func TestInxSendResetMail(t *testing.T) {
 		)
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
-		require.ErrorContains(t, s.sendResetMail(to, code), `451 "4.3.0 temporary failure"`)
+		require.ErrorContains(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime), `451 "4.3.0 temporary failure"`)
 		require.Len(t, srv.Msgs(), 1, "the message was transmitted before the 451")
 		srv.RequireDone(t)
 	})
@@ -861,7 +927,7 @@ func TestInxSendResetMail(t *testing.T) {
 		)
 		s := inxSMTPServer(t)
 		s.cfg.SMTPPort = srv.Port()
-		require.ErrorContains(t, s.sendResetMail(to, code), `250 "unexpected goodbye"`,
+		require.ErrorContains(t, s.sendResetMail(to, "Siti Aminah", code, inxMailTime), `250 "unexpected goodbye"`,
 			"client.Quit must surface a non-221 goodbye")
 		srv.RequireDone(t)
 	})
@@ -930,9 +996,9 @@ func TestInxGenerateNarrative(t *testing.T) {
 	s.cfg.GeminiAPIKey = "g-key-1"
 	s.cfg.GeminiModel = "gemini-unit"
 
-	sysRaw, err := os.ReadFile("prompts/system.md")
+	sysRaw, err := os.ReadFile("prompts/narrative/system.md")
 	require.NoError(t, err)
-	userRaw, err := os.ReadFile("prompts/user.md")
+	userRaw, err := os.ReadFile("prompts/narrative/user.md")
 	require.NoError(t, err)
 
 	type capture struct {
@@ -1060,8 +1126,13 @@ func TestInxGenerateNarrative(t *testing.T) {
 	})
 
 	t.Run("model with control chars fails URL construction", func(t *testing.T) {
-		answer(t, func(*http.Request) (*http.Response, error) {
-			t.Error("no request may be issued for an unparsable URL")
+		answer(t, func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodGet {
+				// Model discovery is allowed; it finds no candidates and
+				// falls back to the (unparsable) configured model.
+				return inxGeminiResponse(200, `{"models":[]}`), nil
+			}
+			t.Error("no generation request may be issued for an unparsable URL")
 			return inxGeminiResponse(200, `{}`), nil
 		})
 		s.cfg.GeminiModel = "bad\nmodel"

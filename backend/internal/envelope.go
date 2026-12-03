@@ -148,10 +148,15 @@
 //
 //	s.generateNarrative(childName string, childAge int, sessionName, topicName,
 //		sessionDate, assessments string) (string, error)
-//	                                  renders prompts/system.md + prompts/user.md
-//	                                  ({{Var}} via strings.Replace), one Gemini call
-//	                                  (15 s, manual retry only); err → caller maps to
+//	                                  renders prompts/narrative/system.md +
+//	                                  prompts/narrative/user.md ({{Var}} via
+//	                                  strings.Replace), one Gemini call (15 s,
+//	                                  manual retry only); err → caller maps to
 //	                                  AI_FAILED and keeps the old narrative.
+//	s.generateMissionSelection(...) (string, string, error)
+//	                                  renders prompts/mission-selection/{system,user}.md
+//	                                  through the same generateText seam; returns a
+//	                                  strict JSON array for the server to validate.
 //	s.sendText(chatID, text string) (string, error)
 //	                                  OpenWA send-text, 1 retry, 10 s; err → caller
 //	                                  maps to WA_FAILED; returns OpenWA messageId.
@@ -288,17 +293,24 @@ type Server struct {
 	stop     chan struct{}
 	stopOnce sync.Once
 
-	http       *http.Client
-	dummyHash  []byte // bcrypt hash for login timing symmetry on unknown emails
-	sysPrompt  string
-	userPrompt string
-	tplReport  string
-	tplConsent string
+	http               *http.Client
+	dummyHash          []byte // bcrypt hash for login timing symmetry on unknown emails
+	narrativeSysPrompt string
+	narrativeUserPrompt string
+	missionSysPrompt   string
+	missionUserPrompt  string
+	tplReport          string
+	tplConsent         string
 
 	// wa.go: cached name → id resolution for the configured OpenWA session.
 	waMu   sync.Mutex
 	waID   string
 	waIDAt time.Time
+
+	// wa_auto.go: resume a linked OpenWA session after a gateway restart.
+	waAutoMu     sync.Mutex
+	waAutoLastAt time.Time
+	waAutoFails  int
 
 	// image.go: cap-5 compression semaphore (spec 09 decision 4) — buffered
 	// channel, NOT a mutex; every stored image >10 MB takes one slot.
@@ -315,13 +327,21 @@ type Server struct {
 // NewServer loads the prompt/WhatsApp templates (boot fails loud when a repo
 // asset is missing) and prepares shared runtime state.
 func NewServer(db *sql.DB, cfg Config) (*Server, error) {
-	sysPrompt, err := os.ReadFile("prompts/system.md")
+	narrativeSysPrompt, err := os.ReadFile("prompts/narrative/system.md")
 	if err != nil {
-		return nil, fmt.Errorf("read prompts/system.md: %w", err)
+		return nil, fmt.Errorf("read prompts/narrative/system.md: %w", err)
 	}
-	userPrompt, err := os.ReadFile("prompts/user.md")
+	narrativeUserPrompt, err := os.ReadFile("prompts/narrative/user.md")
 	if err != nil {
-		return nil, fmt.Errorf("read prompts/user.md: %w", err)
+		return nil, fmt.Errorf("read prompts/narrative/user.md: %w", err)
+	}
+	missionSysPrompt, err := os.ReadFile("prompts/mission-selection/system.md")
+	if err != nil {
+		return nil, fmt.Errorf("read prompts/mission-selection/system.md: %w", err)
+	}
+	missionUserPrompt, err := os.ReadFile("prompts/mission-selection/user.md")
+	if err != nil {
+		return nil, fmt.Errorf("read prompts/mission-selection/user.md: %w", err)
 	}
 	tplReport, err := os.ReadFile("templates/wa_report.md")
 	if err != nil {
@@ -336,19 +356,21 @@ func NewServer(db *sql.DB, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		db:         db,
-		cfg:        cfg,
-		upload:     cfg.UploadDir,
-		now:        time.Now,
-		stop:       make(chan struct{}),
-		http:       &http.Client{Timeout: 15 * time.Second},
-		dummyHash:  dummy,
-		sysPrompt:  string(sysPrompt),
-		userPrompt: string(userPrompt),
-		tplReport:  string(tplReport),
-		tplConsent: string(tplConsent),
-		rings:      make(map[int64][]Frame),
-		revs:       make(map[int64]int64),
+		db:                  db,
+		cfg:                 cfg,
+		upload:              cfg.UploadDir,
+		now:                 time.Now,
+		stop:                make(chan struct{}),
+		http:                &http.Client{Timeout: 15 * time.Second},
+		dummyHash:           dummy,
+		narrativeSysPrompt:  string(narrativeSysPrompt),
+		narrativeUserPrompt: string(narrativeUserPrompt),
+		missionSysPrompt:    string(missionSysPrompt),
+		missionUserPrompt:   string(missionUserPrompt),
+		tplReport:           string(tplReport),
+		tplConsent:          string(tplConsent),
+		rings:               make(map[int64][]Frame),
+		revs:                make(map[int64]int64),
 
 		compressGate: make(chan struct{}, compressSemaphoreCap),
 	}, nil

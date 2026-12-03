@@ -1,0 +1,64 @@
+/* Compact more-actions trigger (see ActionsMenu.tsx): the same quiet 26px
+   ghost icon as RowAction, with a real 44px hit area on touch screens. */
+
+.kv-actions-menu {
+  display: inline-flex;
+}
+
+.kv-actions-menu__target {
+  display: inline-flex;
+}
+
+/* The extra `.kv-actions-menu` step outranks antd's text-button hover/danger
+   variants without !important. */
+.kv-actions-menu .kv-actions-menu__trigger.ant-btn {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--kv-text-2);
+  font-size: 14px;
+}
+
+.kv-actions-menu .kv-actions-menu__trigger.ant-btn:not(:disabled):hover {
+  background: var(--kv-rail-hover);
+  color: var(--kv-text);
+}
+
+.kv-actions-menu .kv-actions-menu__trigger.ant-btn:disabled {
+  color: var(--kv-border-strong);
+  background: transparent;
+}
+
+.kv-actions-menu .kv-actions-menu__trigger.ant-btn:focus-visible {
+  outline: 2px solid var(--kv-violet);
+  outline-offset: 2px;
+}
+
+/* Gated menu items remain focusable (aria-disabled), so they look inert but
+   can still surface their disabledReason tooltip on hover/focus. */
+.kv-actions-menu__item--disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.kv-actions-menu__disabled-label {
+  display: inline-block;
+}
+
+/* Touch: keep the quiet 26px look on fine pointers, but give the trigger a
+   real 44×44 hit area on touch/small screens (mirrors row-actions.css). */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-actions-menu .kv-actions-menu__trigger.ant-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kv-actions-menu .kv-actions-menu__trigger.ant-btn {
+    transition: none;
+  }
+}

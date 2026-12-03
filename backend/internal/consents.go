@@ -5,9 +5,10 @@
 // public.go (first-wins UPDATE … WHERE PENDING) and writes the same
 // consent_links rows read here.
 //
-// Precedence (FL-11, binding): FINISHED wins over decided — a decided link
-// on a FINISHED session answers SESSION_LOCKED, never {resent:false}. WA
-// failure answers 200 WA_FAILED but the row + token stay stored (link
+// Status (FL-11): consent send is allowed in DRAFT, OPENED and FINISHED.
+// Precedence (binding): a decided link wins over session status — SETUJU /
+// DITOLAK answers {resent:false} with no WA re-send, including on FINISHED.
+// WA failure answers 200 WA_FAILED but the row + token stay stored (link
 // reusable: a retry with a fresh key resends the SAME token).
 // Consent tokens: randTokenHex (64 hex chars = 32 random bytes, 05 §2
 // CHAR(64)), NO expiry (decision 7).
@@ -354,7 +355,7 @@ type consentSendOutcome struct {
 // precedence → row/token → WA → outbox). DB faults are returned; business
 // outcomes are carried on the struct so batch can continue per item.
 func (s *Server) sendConsentOne(
-	ctx context.Context, school, sid, cid int64, sessionStatus, idemKey string,
+	ctx context.Context, school, sid, cid int64, idemKey string,
 ) (consentSendOutcome, error) {
 	out := consentSendOutcome{ChildID: cid}
 
@@ -382,13 +383,6 @@ func (s *Server) sendConsentOne(
 		out.Code = CodeChildInactive
 		return out, nil
 	}
-	// Precedence (FL-11): FINISHED wins over decided — checked before the
-	// consent row branch.
-	if sessionStatus == "FINISHED" {
-		out.Code = CodeSessionLocked
-		return out, nil
-	}
-
 	// Load or create the row (UNIQUE(session, child); token permanent).
 	var (
 		consentID int64
@@ -500,9 +494,9 @@ func consentMessage(code string) string {
 }
 
 // handleSendConsent — POST .../send-consent (ADMIN/SA, idempotent, 5/min/IP).
-// First send creates row+token and WAs the mother; resend while PENDING
-// reuses the token; decided links answer {token, decision, resent:false}
-// without a send; FINISHED sessions are always SESSION_LOCKED.
+// Allowed in DRAFT, OPENED and FINISHED. First send creates row+token and
+// WAs the mother; resend while PENDING reuses the token; decided links
+// answer {token, decision, resent:false} without a send.
 func (s *Server) handleSendConsent(c fiber.Ctx) error {
 	sid, okS := idParam(c, "sid")
 	if !okS {
@@ -521,14 +515,15 @@ func (s *Server) handleSendConsent(c fiber.Ctx) error {
 		ctx, cancel := dbCtx(c)
 		defer cancel()
 
-		status, err := s.scopedStatus(ctx, sid, school)
+		// Session existence/scope check only — consent has no status gate.
+		_, err := s.scopedStatus(ctx, sid, school)
 		if err == sql.ErrNoRows {
 			return fail(c, CodeNotFound, MsgNotFound)
 		}
 		if err != nil {
 			return failDB(c, err)
 		}
-		out, err := s.sendConsentOne(ctx, school, sid, cid, status, c.Get("X-Idempotency-Key"))
+		out, err := s.sendConsentOne(ctx, school, sid, cid, c.Get("X-Idempotency-Key"))
 		if err != nil {
 			return failDB(c, err)
 		}
@@ -578,21 +573,18 @@ func (s *Server) handleSendConsentBatch(c fiber.Ctx) error {
 		ctx, cancel := dbCtx(c)
 		defer cancel()
 
-		status, err := s.scopedStatus(ctx, sid, school)
+		// Session existence/scope check only — consent has no status gate.
+		_, err := s.scopedStatus(ctx, sid, school)
 		if err == sql.ErrNoRows {
 			return fail(c, CodeNotFound, MsgNotFound)
 		}
 		if err != nil {
 			return failDB(c, err)
 		}
-		// FINISHED is a session-wide gate for every selected child.
-		if status == "FINISHED" {
-			return fail(c, CodeSessionLocked, MsgSessionLocked)
-		}
 
 		items := make([]consentSendOutcome, 0, len(ids))
 		for _, cid := range ids {
-			out, err := s.sendConsentOne(ctx, school, sid, cid, status, c.Get("X-Idempotency-Key"))
+			out, err := s.sendConsentOne(ctx, school, sid, cid, c.Get("X-Idempotency-Key"))
 			if err != nil {
 				return failDB(c, err)
 			}

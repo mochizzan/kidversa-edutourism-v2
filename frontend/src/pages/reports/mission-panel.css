@@ -1,0 +1,233 @@
+/*
+ * Mission panel (report editor): compact, scannable picks and picker.
+ * Only existing --kv-* tokens and the 4px spacing rhythm are used; no
+ * gradients, decorative shadows or invented copy.
+ */
+
+/* Quiet count beside the head action — mirrors the narrative card's status. */
+.kv-mission-panel .kv-mission-panel__count.ant-typography {
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* Picks mirror the 1..4 slots printed in the exported report. */
+.kv-mission-panel .kv-mission-picks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kv-mission-panel .kv-mission-picks__item {
+  display: flex;
+  align-items: center;
+  gap: var(--kv-space-2);
+  min-height: 28px;
+  padding: var(--kv-space-1) 0;
+}
+
+.kv-mission-panel .kv-mission-picks__item + .kv-mission-picks__item {
+  border-top: 1px solid var(--kv-border);
+}
+
+.kv-mission-panel .kv-mission-picks__index {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--kv-space-5);
+  height: var(--kv-space-5);
+  border: 1px solid var(--kv-border-strong);
+  border-radius: var(--kv-radius-control);
+  background: var(--kv-surface);
+  color: var(--kv-text-2);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.kv-mission-panel .kv-mission-picks__name.ant-typography {
+  min-width: 0;
+  color: var(--kv-text);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Compact empty state: the cue points back to the action in the card head. */
+.kv-mission-panel .kv-mission-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kv-space-2);
+  padding: var(--kv-space-2) var(--kv-space-3);
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-control);
+  background: var(--kv-surface);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.kv-mission-panel .kv-mission-empty > .anticon {
+  flex: none;
+  color: var(--kv-text-2);
+}
+
+/*
+ * The picker renders through a portal, so it is scoped by the modal's own
+ * class rather than by the card. Rows are always at least 44px tall and
+ * convey state with a native checkbox glyph plus text, never colour alone.
+ */
+.kv-mission-modal .kv-mission-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kv-space-2);
+  outline-offset: var(--kv-space-1);
+}
+
+.kv-mission-modal .kv-mission-picker__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.kv-mission-modal .kv-mission-picker__list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-control);
+}
+
+.kv-mission-modal .kv-mission-picker__row.ant-checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  gap: var(--kv-space-2);
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--kv-space-2) var(--kv-space-3);
+  transition: background var(--kv-hover);
+}
+
+.kv-mission-modal .kv-mission-picker__row + .kv-mission-picker__row {
+  border-top: 1px solid var(--kv-border);
+}
+
+.kv-mission-modal .kv-mission-picker__row:not(.is-disabled):hover {
+  background: var(--kv-surface);
+}
+
+.kv-mission-modal .kv-mission-picker__row.is-disabled {
+  cursor: not-allowed;
+}
+
+.kv-mission-modal .kv-mission-picker__row > span:last-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--kv-space-2);
+  min-width: 0;
+}
+
+.kv-mission-modal .kv-mission-picker__name {
+  min-width: 0;
+  color: var(--kv-text);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.kv-mission-modal .kv-mission-picker__limit {
+  margin-left: auto;
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/*
+ * AI suggestion results are read-only and portaled into their OWN dialog, so
+ * they are scoped by `.kv-mission-ai-modal`, never by the card. The list uses
+ * the same rows/tokens rhythm as the picker; probability stays tabular so
+ * percentages line up at a glance.
+ */
+.kv-mission-ai-modal .kv-mission-ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kv-space-2);
+  outline-offset: var(--kv-space-1);
+}
+
+.kv-mission-ai-modal .kv-mission-ai__intro.ant-typography,
+.kv-mission-ai-modal .kv-mission-ai__meta.ant-typography {
+  margin: 0;
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.kv-mission-ai-modal .kv-mission-ai__list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-control);
+}
+
+.kv-mission-ai-modal .kv-mission-ai__head,
+.kv-mission-ai-modal .kv-mission-ai__item {
+  display: flex;
+  align-items: center;
+  gap: var(--kv-space-2);
+  padding: var(--kv-space-2) var(--kv-space-3);
+}
+
+.kv-mission-ai-modal .kv-mission-ai__head {
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.kv-mission-ai-modal .kv-mission-ai__item {
+  min-height: 44px;
+}
+
+.kv-mission-ai-modal .kv-mission-ai__item + .kv-mission-ai__item {
+  border-top: 1px solid var(--kv-border);
+}
+
+.kv-mission-ai-modal .kv-mission-ai__name.ant-typography {
+  min-width: 0;
+  color: var(--kv-text);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.kv-mission-ai-modal .kv-mission-ai__probability.ant-typography {
+  margin-left: auto;
+  color: var(--kv-text);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kv-mission-ai-modal .kv-mission-ai__empty.ant-typography {
+  margin: 0;
+  padding: var(--kv-space-2) var(--kv-space-3);
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-control);
+  color: var(--kv-text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.kv-mission-ai-modal .kv-mission-ai__actions {
+  display: flex;
+  justify-content: flex-end;
+}

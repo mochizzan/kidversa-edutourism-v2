@@ -17,6 +17,7 @@ import PageSkeleton from '../../components/PageSkeleton'
 import { api, ApiError } from '../../lib/api'
 import { usePublicStream } from '../../lib/list'
 import { MAX_RESPONDENT_NAME } from '../../lib/validation'
+import './public-consent-touch.css'
 
 interface ConsentData {
   session: { name: string; date: string; location: string }
@@ -133,7 +134,7 @@ export default function ConsentPage() {
         : t('status.pending')
 
   return (
-    <div className="kv-content" style={{ maxWidth: 640, margin: '0 auto' }}>
+    <div className="kv-content kv-public-consent" style={{ maxWidth: 640, margin: '0 auto' }}>
       <PageHeader
         title={t('report:public.consentTitle')}
         description={`${data.session.name} · ${data.session.date}`}
@@ -190,7 +191,7 @@ export default function ConsentPage() {
             maxLength={MAX_RESPONDENT_NAME}
           />
           {formError && <Alert type="error" showIcon message={formError} />}
-          <Space size={8}>
+          <Space className="kv-public-consent__actions" size={8}>
             <Button
               type="primary"
               disabled={decided || submitting !== null}

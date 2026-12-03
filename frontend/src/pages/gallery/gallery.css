@@ -89,3 +89,27 @@
   font-variant-numeric: tabular-nums;
   line-height: 14px;
 }
+
+/* ---------- shared touch targets (viewport or coarse pointer) ---------- */
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-gallery-child-link,
+  .kv-gallery-open {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* Candidate/delete in the photo field are icon-only `size="small"` buttons. */
+  .kv-gallery-photos .ant-btn.ant-btn-sm {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: var(--kv-space-2);
+  }
+
+  /* The row itself is a keyboard link in table mode; keep its focus visible. */
+  .kv-gallery-row:focus-visible {
+    outline: 2px solid var(--kv-violet);
+    outline-offset: -2px;
+  }
+}

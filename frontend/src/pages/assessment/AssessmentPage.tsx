@@ -33,6 +33,7 @@ import { MAX_NOTE } from '../../lib/validation'
 import { registerSignal } from '../../lib/stream'
 import { pPrefix, type AssessmentRow } from '../../lib/session-contracts'
 import { useSessionDetail } from '../sessions/shared'
+import './assessment-touch.css'
 
 interface CardValue {
   stars: number | null
@@ -299,7 +300,7 @@ export default function AssessmentPage() {
             }}
           />
         </div>
-        <Space style={{ marginTop: 8 }}>
+        <Space className="kv-assessment__card-actions" style={{ marginTop: 8 }}>
           <Button
             size="small"
             disabled={!editable || value.stars === null || !dirty || state === 'saving'}
@@ -340,7 +341,7 @@ export default function AssessmentPage() {
           message={banner}
         />
       ) : null}
-      <Space style={{ marginBottom: 12 }} wrap>
+      <Space className="kv-assessment__summary" style={{ marginBottom: 12 }} wrap>
         <Typography.Text type="secondary" className="kv-meta">
           {t('progress', { done, total: topic.activities.length })}
         </Typography.Text>
@@ -394,7 +395,7 @@ export default function AssessmentPage() {
   )
 
   return (
-    <>
+    <div className="kv-assessment">
       <PageHeader
         title={t('title')}
         description={
@@ -418,6 +419,6 @@ export default function AssessmentPage() {
         />
       ) : null}
       {body}
-    </>
+    </div>
   )
 }

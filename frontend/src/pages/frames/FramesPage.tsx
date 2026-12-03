@@ -53,6 +53,7 @@ import {
   usePagedList,
   useProgramOptions,
 } from '../masters/shared'
+import '../admin/admin.css'
 
 interface FrameProgram {
   id: number

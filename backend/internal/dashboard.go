@@ -9,8 +9,9 @@
 //
 //   - `children` counts ALL school children (active + inactive — the spec
 //     says "children" with no active-only pin).
-//   - `reports_issued` = active REPORT public_links + narratives rows
-//     (activity metric, may double-count — spec'd in F-13).
+//   - `reports_issued` = DISTINCT report cards: one card per
+//     (session, session_topic, child) triple that has a narrative OR an
+//     active REPORT link. A drafted+shared card counts once, not twice.
 //   - Analytics period window filters on assessments.updated_at (the
 //     assessment's own activity timestamp); `all` = no window.
 //   - topics[] aggregates across the session snapshot joins: total = every
@@ -24,9 +25,9 @@
 //   - percent = assessed ÷ (members × activities) × 100, one decimal.
 //   - school-summary (SA-only, keputusan #29): one row per schools row —
 //     inactive schools INCLUDED with is_active=false; every number is a
-//     per-school correlated COUNT (no cross-school mixed aggregate). Unlike
-//     the overview, reports_issued here counts REPORT links REGARDLESS of
-//     revoked_at (wire shape says kind=REPORT, no active pin).
+//     per-school correlated COUNT (no cross-school mixed aggregate).
+//     reports_issued uses the SAME distinct-card definition as the overview
+//     (no intentional split): one card per (session, topic, child) triple.
 package internal
 
 import (
@@ -124,6 +125,26 @@ func (s *Server) progressRows(ctx context.Context, school int64) ([]dashboardPro
 	return out, rows.Err()
 }
 
+// reportCardsCountSQL counts DISTINCT report cards for one school: one card
+// per (session, session_topic, child) triple that has a narrative OR an ACTIVE
+// REPORT link. The existing narrative/link rows are the card's two artifacts;
+// counting both summed them twice. Driving from session_topics ×
+// session_members (rather than a UNION of the two artifact tables) dedupes by
+// construction and avoids a correlated derived table. schoolExpr is "?" for
+// the overview query or "t.id" for the per-school summary query.
+func reportCardsCountSQL(schoolExpr string) string {
+	return `(SELECT COUNT(*) FROM session_topics st ` +
+		`JOIN session_members sm ON sm.session_id = st.session_id ` +
+		`WHERE st.school_id = ` + schoolExpr + ` ` +
+		`AND (EXISTS (SELECT 1 FROM narratives n ` +
+		`WHERE n.session_id = st.session_id AND n.session_topic_id = st.id ` +
+		`AND n.child_id = sm.child_id) ` +
+		`OR EXISTS (SELECT 1 FROM public_links pl ` +
+		`WHERE pl.session_id = st.session_id AND pl.session_topic_id = st.id ` +
+		`AND pl.child_id = sm.child_id ` +
+		`AND pl.kind = 'REPORT' AND pl.revoked_at IS NULL)))`
+}
+
 // handleDashboardOverview — GET /api/dashboard/overview (contracts shape).
 func (s *Server) handleDashboardOverview(c fiber.Ctx) error {
 	u, _ := c.Locals(kvUser).(*userRow)
@@ -135,24 +156,21 @@ func (s *Server) handleDashboardOverview(c fiber.Ctx) error {
 	ctx, cancel := dbCtx(c)
 	defer cancel()
 	var (
-		children    int64
-		open        int64
-		finished    int64
-		reportLinks int64
-		narratives  int64
-		pending     int64
+		children int64
+		open     int64
+		finished int64
+		reports  int64
+		pending  int64
 	)
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT
 		   (SELECT COUNT(*) FROM children WHERE school_id = ?),
 		   (SELECT COUNT(*) FROM sessions WHERE school_id = ? AND status = 'OPENED'),
 		   (SELECT COUNT(*) FROM sessions WHERE school_id = ? AND status = 'FINISHED'),
-		   (SELECT COUNT(*) FROM public_links
-		     WHERE school_id = ? AND kind = 'REPORT' AND revoked_at IS NULL),
-		   (SELECT COUNT(*) FROM narratives WHERE school_id = ?),
+		   `+reportCardsCountSQL("?")+`,
 		   (SELECT COUNT(*) FROM users WHERE school_id = ? AND decision = 'PENDING')`,
-		school, school, school, school, school, school).
-		Scan(&children, &open, &finished, &reportLinks, &narratives, &pending); err != nil {
+		school, school, school, school, school).
+		Scan(&children, &open, &finished, &reports, &pending); err != nil {
 		return failDB(c, err)
 	}
 	progress, err := s.progressRows(ctx, school)
@@ -163,8 +181,8 @@ func (s *Server) handleDashboardOverview(c fiber.Ctx) error {
 		"children":          children,
 		"sessions_open":     open,
 		"sessions_finished": finished,
-		// Activity metric: links + narratives (may double-count, F-13).
-		"reports_issued": reportLinks + narratives,
+		// Distinct report cards (one per session/topic/child).
+		"reports_issued": reports,
 		"pending":        pending,
 		"progress":       progress,
 	})
@@ -369,6 +387,8 @@ type dashboardSchoolSummaryRow struct {
 // keputusan #29 / 02 §2b, F-13). One row per schools row — inactive schools
 // INCLUDED with is_active=false — ordered id ASC; every number is a
 // per-school correlated COUNT (NO cross-school mixed aggregate, 08 AC).
+// reports_issued shares the overview's DISTINCT report-card definition —
+// one card per (session, topic, child), never the narrative+link sum.
 // Single query with correlated subqueries on school-leading indexes, under
 // the shared 5 s dbCtx budget.
 func (s *Server) handleDashboardSchoolSummary(c fiber.Ctx) error {
@@ -379,8 +399,7 @@ func (s *Server) handleDashboardSchoolSummary(c fiber.Ctx) error {
 		        (SELECT COUNT(*) FROM children ch WHERE ch.school_id = t.id),
 		        (SELECT COUNT(*) FROM sessions so WHERE so.school_id = t.id AND so.status = 'OPENED'),
 		        (SELECT COUNT(*) FROM sessions sf WHERE sf.school_id = t.id AND sf.status = 'FINISHED'),
-		        (SELECT COUNT(*) FROM narratives n WHERE n.school_id = t.id)
-		            + (SELECT COUNT(*) FROM public_links pl WHERE pl.school_id = t.id AND pl.kind = 'REPORT')
+		        `+reportCardsCountSQL("t.id")+`
 		 FROM schools t
 		 ORDER BY t.id ASC`)
 	if err != nil {

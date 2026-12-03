@@ -313,6 +313,113 @@ describe('auth session expiry routing', () => {
 })
 
 /**
+ * streamPost: SSE POST companion to `call()` — identical POST headers and
+ * envelope/refresh semantics, incremental `delta` frames, `done` payload,
+ * terminal `error` frames, and a JSON handshake that doubles as the older
+ * non-streaming fallback.
+ */
+describe('streamPost', () => {
+  const encoder = new TextEncoder()
+
+  function sse(frames: string[]): Response {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) controller.enqueue(encoder.encode(frame))
+        controller.close()
+      },
+    })
+    return new HttpResponse(body, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  }
+
+  const RESULT = { text: 'Aisyah mengeksplorasi', model: 'gemini', generated_at: 'now' }
+
+  it('streams deltas across CRLF/chunk boundaries and resolves the done frame (no trailing blank line)', async () => {
+    setAccessToken('tok-1')
+    localStorage.setItem('kv-school', '3')
+    let headers: Headers | null = null
+    server.use(
+      http.post('/api/narrative/stream', ({ request }) => {
+        headers = new Headers(request.headers)
+        return sse([
+          'event: delta\nda', // a frame split across two network chunks
+          'ta: {"text":"Aisyah "}\r\n\r\n',
+          'event: delta\ndata: {"text":"mengeksplorasi"}\n\n',
+          // multi-line data + final frame WITHOUT a trailing blank line
+          `event: done\ndata: {"narrative":{"text":"${RESULT.text}",\ndata: "model":"${RESULT.model}","generated_at":"${RESULT.generated_at}"}}`,
+        ])
+      }),
+    )
+    const deltas: string[] = []
+    const result = await api.streamPost<typeof RESULT>('/api/narrative/stream', {
+      onDelta: (chunk) => deltas.push(chunk),
+    })
+
+    expect(deltas).toEqual(['Aisyah ', 'mengeksplorasi'])
+    expect(result).toEqual(RESULT)
+    expect(headers!.get('Authorization')).toBe('Bearer tok-1')
+    expect(headers!.get('X-School-ID')).toBe('3')
+    expect(headers!.get('X-Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('rejects an error frame as ApiError with its code and message', async () => {
+    server.use(
+      http.post('/api/narrative/stream', () =>
+        sse(['event: error\ndata: {"code":"AI_FAILED","message":"model down"}\n\n']),
+      ),
+    )
+    const error = await api
+      .streamPost('/api/narrative/stream', { onDelta: () => {} })
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ code: 'AI_FAILED', message: 'model down' })
+  })
+
+  it('handles a JSON error handshake exactly like call() and refreshes once', async () => {
+    let attempts = 0
+    let refreshes = 0
+    server.use(
+      http.post('/api/narrative/stream', () => {
+        attempts += 1
+        return attempts === 1
+          ? HttpResponse.json({ error: { code: 'INVALID_TOKEN', message: 'expired' } })
+          : sse([`event: done\ndata: {"narrative":${JSON.stringify(RESULT)}}\n\n`])
+      }),
+      http.post('/api/auth/refresh', () => {
+        refreshes += 1
+        return ok({ access: 'tok-2' })
+      }),
+    )
+    setAccessToken('tok-1')
+
+    await expect(
+      api.streamPost<typeof RESULT>('/api/narrative/stream', { onDelta: () => {} }),
+    ).resolves.toEqual(RESULT)
+    expect(attempts).toBe(2) // original + exactly one retry
+    expect(refreshes).toBe(1)
+    expect(getAccessToken()).toBe('tok-2')
+  })
+
+  it('accepts a plain JSON {data} envelope (older-server fallback)', async () => {
+    server.use(http.post('/api/narrative/stream', () => ok(RESULT)))
+    await expect(
+      api.streamPost<typeof RESULT>('/api/narrative/stream', { onDelta: () => {} }),
+    ).resolves.toEqual(RESULT)
+  })
+
+  it('propagates an AbortSignal rejection', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    server.use(http.post('/api/narrative/stream', () => sse([])))
+    await expect(
+      api.streamPost('/api/narrative/stream', { onDelta: () => {} }, { signal: controller.signal }),
+    ).rejects.toThrow()
+  })
+})
+
+/**
  * uploadWithProgress (spec 09): XHR-based photo upload — same envelope +
  * token + idempotency semantics as `upload()`, plus real-time 0–100%
  * progress for the editor's progress display. The photo POST is its only

@@ -52,7 +52,7 @@
     "png": "Download PNG",
     "pdf": "Download PDF",
     "exporting": "Preparing…",
-    "overflow": "Content exceeds one A4 page.",
+    "overflow": "Content exceeds one A4 page — view scaled down.",
     "filenameHint": "Filename: Rapor-Child-Topic-Date"
   },
   "matrix": {

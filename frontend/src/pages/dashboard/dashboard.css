@@ -337,11 +337,53 @@
     grid-column: 1 / -1;
     grid-row: 2;
   }
+
+  /* The period Segmented lives in the card header: stack instead of shrinking. */
+  .kv-dash .ant-card-head {
+    height: auto;
+    padding: var(--kv-space-3) var(--kv-space-4);
+  }
+
+  .kv-dash .ant-card-head-wrapper {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-dash .ant-card-head-title,
+  .kv-dash .ant-card-extra {
+    width: 100%;
+    padding: 0;
+  }
+
+  .kv-dash .ant-card-extra .ant-segmented {
+    width: 100%;
+  }
+
+  .kv-dash .ant-card-extra .ant-segmented-item {
+    flex: 1 1 0;
+  }
 }
 
 @media (max-width: 420px) {
   .kv-dash__kpis,
   .kv-dash-skeleton__kpis {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- shared touch targets (viewport or coarse pointer) ---------- */
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-dash__pending,
+  .kv-progress-row__head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .kv-dash .ant-card-extra .ant-segmented-item {
+    min-width: 44px;
+    min-height: 44px;
   }
 }

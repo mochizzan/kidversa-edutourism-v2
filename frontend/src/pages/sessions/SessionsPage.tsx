@@ -12,13 +12,14 @@
  * keeps the real scope counts.
  */
 import { useState } from 'react'
-import { Alert, App as AntApp, Button, Input, Select, Space, Tooltip } from 'antd'
+import { Alert, App as AntApp, Button, Input, Select, Space } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { PlusOutlined } from '@ant-design/icons'
 import { Link, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import DataTable from '../../components/DataTable'
 import EmptyState from '../../components/EmptyState'
+import Hint from '../../components/Hint'
 import FilterBar, { FilterField } from '../../components/FilterBar'
 import PageHeader from '../../components/PageHeader'
 import Pager from '../../components/Pager'
@@ -132,12 +133,12 @@ export default function SessionsPage() {
             {name}
           </Link>
           {user?.role === 'FASILITATOR' && row.my_assignment ? (
-            <Tooltip title={t('list.myAssignmentHint')}>
-              <span className="kv-session-mine">
+            <Hint label={t('list.myAssignmentHint')}>
+              <span className="kv-session-mine" tabIndex={0}>
                 <span className="kv-session-mine__dot" aria-hidden="true" />
                 {t('list.myAssignment')}
               </span>
-            </Tooltip>
+            </Hint>
           ) : null}
         </span>
       ),

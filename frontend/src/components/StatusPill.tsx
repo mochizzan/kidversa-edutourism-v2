@@ -20,14 +20,12 @@ export type StatusTone = 'neutral' | 'positive' | 'attention' | 'info'
 export interface StatusPillProps {
   /** Semantic weight; `neutral` when a row has nothing to flag. */
   tone?: StatusTone
-  /** Native tooltip for a pill whose label needs the longer explanation. */
-  title?: string
   children: ReactNode
 }
 
-export default function StatusPill({ tone = 'neutral', title, children }: StatusPillProps) {
+export default function StatusPill({ tone = 'neutral', children }: StatusPillProps) {
   return (
-    <Tag className={`kv-status kv-status--${tone}`} title={title}>
+    <Tag className={`kv-status kv-status--${tone}`}>
       {children}
     </Tag>
   )

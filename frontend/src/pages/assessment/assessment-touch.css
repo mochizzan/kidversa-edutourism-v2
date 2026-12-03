@@ -1,0 +1,67 @@
+/*
+ * Page-local touch rules for the assessment page. The tabs and the rating
+ * scale (StarInput → antd Rate) are the only small controls here; the cards
+ * themselves are already full-width single-column.
+ */
+
+@media (max-width: 768px) {
+  .kv-assessment .kv-assessment__summary {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-assessment .kv-assessment__summary .ant-btn {
+    width: 100%;
+  }
+
+  .kv-assessment .kv-assessment__card-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-assessment .kv-assessment__card-actions .ant-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-assessment .ant-tabs-tab,
+  .kv-assessment .ant-tabs-tab-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .kv-assessment .ant-btn.ant-btn-sm {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* antd Rate puts the click handler on the inner role="radio" div, not on the
+     <li>. Grow that div to 44×44 and centre the glyph in both halves so the
+     filled overlay still lines up with the visible star. */
+  .kv-assessment .kv-stars .ant-rate-star {
+    width: 44px;
+    height: 44px;
+    margin-inline-end: 0;
+  }
+
+  .kv-assessment .kv-stars .ant-rate-star > div {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+  }
+
+  .kv-assessment .kv-stars .ant-rate-star-first {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}

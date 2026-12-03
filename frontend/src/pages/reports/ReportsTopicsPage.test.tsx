@@ -1,5 +1,5 @@
 /**
- * `/sessions/:sid/reports/topics` (REQ9): topic picker — lists the session's
+ * `/reports/:sid/topics` (REQ9): topic picker — lists the session's
  * topics (`useSessionDetail` → `detail.topics`); each topic row opens the
  * participant page; a topic-less session shows the no-topics empty state.
  */
@@ -15,15 +15,15 @@ import { detailFixture } from '../../test/helpers.cov-session'
 import type { RouteObject } from 'react-router'
 
 const ROUTES: RouteObject[] = [
-  { path: '/sessions/:sid/reports/topics', element: <ReportsTopicsPage /> },
-  { path: '/sessions/:sid/reports/topics/:stid', element: <div>Peserta dipilih</div> },
+  { path: '/reports/:sid/topics', element: <ReportsTopicsPage /> },
+  { path: '/reports/:sid/topics/:stid', element: <div>Peserta dipilih</div> },
   { path: '/reports', element: <div>Daftar rapor</div> },
 ]
 
 describe('reports topics page', () => {
   it('lists the session topics; each row opens the participant page', async () => {
     server.use(http.get('/api/sessions/1', () => ok(detailFixture({ status: 'OPENED' }))))
-    renderApp(null, { routes: ROUTES, route: '/sessions/1/reports/topics' })
+    renderApp(null, { routes: ROUTES, route: '/reports/1/topics' })
 
     expect(await screen.findByText('Batik Nusantara')).toBeInTheDocument()
     // The session context is plain text now, not a bare title link.
@@ -41,7 +41,7 @@ describe('reports topics page', () => {
   it('the back action returns to the session picker', async () => {
     server.use(http.get('/api/sessions/1', () => ok(detailFixture({ status: 'OPENED' }))))
     const user = userEvent.setup()
-    renderApp(null, { routes: ROUTES, route: '/sessions/1/reports/topics' })
+    renderApp(null, { routes: ROUTES, route: '/reports/1/topics' })
 
     await screen.findByText('Batik Nusantara')
     await user.click(screen.getByRole('button', { name: /Kembali/ }))
@@ -52,7 +52,7 @@ describe('reports topics page', () => {
     const detail = detailFixture({ status: 'OPENED' })
     detail.topics = []
     server.use(http.get('/api/sessions/1', () => ok(detail)))
-    renderApp(null, { routes: ROUTES, route: '/sessions/1/reports/topics' })
+    renderApp(null, { routes: ROUTES, route: '/reports/1/topics' })
 
     expect(await screen.findByText('Belum ada topik di sesi ini')).toBeInTheDocument()
   })

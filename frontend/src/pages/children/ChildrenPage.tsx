@@ -53,6 +53,7 @@ import { useErrorToast } from '../../lib/errors'
 import { useFeedback } from '../../lib/feedback'
 import { MAX_PERSON_NAME, MAX_SHORT_TEXT, normalizeWa, parseAge, toRule } from '../../lib/validation'
 import { usePagedList } from '../masters/shared'
+import '../admin/admin.css'
 
 interface Child {
   id: number

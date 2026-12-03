@@ -36,7 +36,7 @@ describe('breadcrumb top bar', () => {
   })
 
   it('links every ancestor of a session page and leaves the leaf unlinked', () => {
-    const nav = renderTrail('/sessions/12/reports')
+    const nav = renderTrail('/reports/12/topics')
     expect(within(nav).getByRole('link', { name: 'Sesi' })).toHaveAttribute('href', '/sessions')
     expect(within(nav).getByRole('link', { name: 'Detail sesi' })).toHaveAttribute(
       'href',
@@ -45,6 +45,12 @@ describe('breadcrumb top bar', () => {
     const leaf = within(nav).getByText('Rapor')
     expect(leaf).toHaveAttribute('aria-current', 'page')
     expect(within(nav).queryByRole('link', { name: 'Rapor' })).toBeNull()
+  })
+
+  it('shows the reports index as a single current crumb', () => {
+    const nav = renderTrail('/reports')
+    expect(within(nav).getByText('Rapor')).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).queryAllByRole('link')).toHaveLength(0)
   })
 
   it('rebuilds the hierarchy under a flat assessment URL', () => {

@@ -1,0 +1,41 @@
+/*
+ * Narrative panel layout (F-11 / FL-12).
+ *
+ * The character counter and the Save action live in one normal-flow footer
+ * row. antd's `showCount` absolutely positions its counter over the
+ * textarea's bottom-right corner, which collided with the action row below.
+ * Keeping both in flow (count left, Save right, explicit gap) makes an overlap
+ * impossible at any width — including long wrapped text and 390px viewports.
+ * Only existing --kv-* tokens and the 4px spacing rhythm are used here.
+ */
+
+.kv-narrative-panel__status {
+  color: var(--kv-text-2);
+}
+
+.kv-narrative-panel__footer {
+  margin-top: var(--kv-space-2);
+}
+
+.kv-narrative-panel__count {
+  color: var(--kv-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Keep the action right-aligned even when the footer wraps on a tiny screen. */
+.kv-narrative-panel__save {
+  margin-left: auto;
+}
+
+/* Alerts sit below the footer in a single column — no absolute positioning,
+   so they can never collide with the counter or the Save button. */
+.kv-narrative-panel__errors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kv-space-2);
+}
+
+.kv-narrative-panel__errors:not(:empty) {
+  margin-top: var(--kv-space-2);
+}

@@ -17,12 +17,16 @@
   --kv-border: #e8e8e4;
   --kv-border-strong: #dcdcd6;
   --kv-text: #20201e;
-  --kv-text-2: #777873;
+  /* slightly darker than #777873: clears 4.5:1 on both canvas and surface */
+  --kv-text-2: #73746f;
   --kv-olive: #ffca95;
   --kv-olive-deep: #e22f80;
   --kv-coral: #ff7873;
   --kv-coral-soft: rgba(255, 120, 115, 0.35);
   --kv-violet: #8140dc;
+  /* semantic aliases for the shared primitives — existing palette only */
+  --kv-accent: var(--kv-olive-deep);
+  --kv-radius: var(--kv-radius-card);
 
   /* shell: tinted rail, white content sheet */
   --kv-rail-width: 288px;
@@ -206,7 +210,13 @@ body {
   background: var(--kv-rail-hover);
 }
 
-/* collapsed desktop rail: icons only, labels stay in the a11y tree */
+/* Collapsed rail — one centred column.
+   The brand, the collapse toggle, every nav row, the profile button and the
+   settings button all occupy the same 44px square on one optical axis. Nothing
+   is inset by a different amount, so the rail reads as a single instrument
+   rather than a stack of parts that merely happen to be near each other. The
+   empty band above the footer is deliberate negative space, not a gap to fill:
+   nav stays top-aligned so the first icon keeps its relationship to the logo. */
 .kv-rail.is-collapsed {
   width: 76px;
   padding: 20px 10px 16px;
@@ -214,46 +224,80 @@ body {
 
 .kv-rail.is-collapsed .kv-rail-head {
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 6px;
 }
 
+/* Brand and toggle share the nav's 44px square, so the logo no longer sits in
+   a smaller, differently-sized slot above the fold icons. */
 .kv-rail.is-collapsed .kv-rail-brand {
   justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-inline: auto;
   padding: 0;
 }
 
-.kv-rail.is-collapsed .kv-rail-nav {
-  margin-top: 18px;
+.kv-rail.is-collapsed .kv-rail-toggle.ant-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: var(--kv-radius-control);
 }
 
-/* Collapsed: the label leaves the eye and stays in the a11y tree (it is an
-   h2), and the category becomes a short hairline so icon groups stay apart. */
+/* Hint wraps every collapsed control in two inline-flex spans. Without this,
+   shrinking the inner control to 44px leaves the wrapper left-aligned in its
+   li and the whole column drifts off-axis. */
+.kv-rail.is-collapsed .kv-hint__trigger {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.kv-rail.is-collapsed .kv-rail-nav {
+  margin-top: 12px;
+}
+
+/* Group boundaries use one structural device: a full-slot hairline, centred
+   with equal air above and below, at the same width as the footer rule. Its
+   ends register with the column instead of floating inside it as a scratch;
+   the label itself leaves the eye and stays in the a11y tree (it is an h2). */
 .kv-rail.is-collapsed .kv-rail-section-header {
-  padding: 10px 8px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 0;
 }
 
 .kv-rail.is-collapsed .kv-rail-list > .kv-rail-section-header:first-child {
-  padding-top: 0;
+  padding: 0;
 }
 
 .kv-rail.is-collapsed .kv-rail-section-header::before {
   content: '';
   display: block;
+  width: 100%;
   height: 1px;
-  margin: 0 6px 8px;
   background: var(--kv-rail-line);
-  opacity: 0.6;
 }
 
 .kv-rail.is-collapsed .kv-rail-list > .kv-rail-section-header:first-child::before {
   display: none;
 }
 
+/* Square 44px rows on the centre line: one hit area and one pill shape for
+   current and hover states, matching the brand, toggle and footer controls. */
 .kv-rail.is-collapsed .kv-rail-link {
   position: relative;
   justify-content: center;
-  min-height: 40px;
+  gap: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin-inline: auto;
   padding: 0;
+  border-radius: var(--kv-radius-control);
 }
 
 /* Folded, the child that is current is hidden, so its section parent carries
@@ -281,10 +325,11 @@ body {
   display: none;
 }
 
+/* Badge rides the top-right corner of the square row, clear of the icon. */
 .kv-rail.is-collapsed .kv-rail-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 1px;
+  right: 1px;
   min-width: 18px;
   height: 18px;
   margin-left: 0;
@@ -297,16 +342,37 @@ body {
   display: none;
 }
 
+/* Footer: the same full-slot hairline, the same 44px squares, the same centre
+   line. The old 20px foot padding plus 8px user padding put 28px of dead space
+   between the rule and the avatar; 14px now gives the pair a tight rhythm. */
+.kv-rail.is-collapsed .kv-rail__foot {
+  gap: 0;
+  padding-top: 0;
+}
+
 .kv-rail.is-collapsed .kv-rail-user {
   flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
+  align-items: center;
+  gap: 6px;
+  padding-top: 14px;
 }
 
 .kv-rail.is-collapsed .kv-rail-user__btn {
   flex: none;
   justify-content: center;
-  padding: 4px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--kv-radius-control);
+}
+
+.kv-rail.is-collapsed .kv-rail-icon-btn.ant-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: var(--kv-radius-control);
 }
 
 .kv-rail.is-collapsed .kv-rail-user__text,
@@ -916,8 +982,10 @@ body {
 }
 
 /* List fetch failures replace the table (retry restores it), so the alert
-   keeps the table's slot: directly under the filter tray. */
-.kv-list-error {
+   keeps the table's slot: directly under the filter tray. `admin.css` also
+   declares `.kv-list-error`; the shell qualifier keeps this shared rule
+   deterministic (no !important) regardless of stylesheet order. */
+.kv-shell .kv-list-error {
   margin-bottom: var(--kv-space-3);
 }
 
@@ -1212,6 +1280,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--kv-space-1);
+  width: var(--kv-filter-width, 220px);
   min-width: 0;
 }
 
@@ -1319,16 +1388,6 @@ body {
   line-height: 14px;
 }
 
-@media (max-width: 768px) {
-  .kv-filterbar {
-    padding: var(--kv-space-3);
-  }
-
-  .kv-filter-field {
-    width: 100% !important;
-  }
-}
-
 /* ---------- motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -1384,12 +1443,39 @@ body {
   }
 }
 
-/* ---------- mobile (≤768): touch-first) ---------- */
+/* ---------- touch-first: small viewports AND any coarse pointer ----------
+   One query covers phones and 820px portrait tablets alike. The three former
+   viewport-only 768px blocks (filter tray, touch targets, impersonation strip)
+   are consolidated here; no !important is needed now that widths come from
+   custom properties instead of inline declarations. */
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  /* notched-device insets on the content sheet and the sticky mobile bar */
   .kv-content,
   .kv-shell .kv-content {
-    padding: var(--kv-space-4);
+    padding: calc(var(--kv-space-4) + env(safe-area-inset-top, 0px))
+      calc(var(--kv-space-4) + env(safe-area-inset-right, 0px))
+      calc(var(--kv-space-4) + env(safe-area-inset-bottom, 0px))
+      calc(var(--kv-space-4) + env(safe-area-inset-left, 0px));
+  }
+
+  .kv-mobilebar {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-right: calc(var(--kv-space-3) + env(safe-area-inset-right, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: calc(var(--kv-space-4) + env(safe-area-inset-left, 0px));
+  }
+
+  /* page chrome: title/description above the action row. The extra `.kv-shell`
+     step outranks antd's flex utility class (0,1,0). */
+  .kv-shell .kv-page-header {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
+  .kv-page-actions {
+    width: 100%;
   }
 
   .kv-settings__row {
@@ -1402,6 +1488,34 @@ body {
     width: 100%;
   }
 
+  .kv-filterbar {
+    padding: var(--kv-space-3);
+  }
+
+  /* The inline declaration now only sets a custom property, so this plain
+     width wins — no `width:100% !important` hack. */
+  .kv-filter-field {
+    width: 100%;
+  }
+
+  .ant-input-search .ant-input-search-button,
+  .kv-filterbar__clear.ant-btn {
+    min-width: 44px;
+  }
+
+  .kv-filterbar__clear.ant-btn {
+    padding-inline: var(--kv-space-2);
+  }
+
+  .kv-impersonation {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .kv-impersonation__exit {
+    align-self: flex-end;
+  }
+
   /* the trail stays 11px, but each crumb becomes a full 44px tap target */
   .kv-topbar {
     min-height: 44px;
@@ -1409,12 +1523,7 @@ body {
     padding-bottom: 0;
   }
 
-  .kv-topbar .ant-breadcrumb-link {
-    max-width: 26ch;
-    height: 44px;
-    line-height: 44px;
-  }
-
+  .kv-topbar .ant-breadcrumb-link,
   .kv-topbar .ant-breadcrumb-link a {
     max-width: 26ch;
     height: 44px;
@@ -1429,15 +1538,52 @@ body {
   .ant-btn,
   .ant-input,
   .ant-select-selector {
+    min-width: 44px;
     min-height: 44px;
   }
 
-  .ant-pagination .ant-pagination-item {
+  .ant-pagination .ant-pagination-item,
+  .ant-pagination .ant-pagination-prev .ant-pagination-item-link,
+  .ant-pagination .ant-pagination-next .ant-pagination-item-link,
+  .ant-pagination .ant-pagination-options .ant-select-selector {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .kv-pager {
+    justify-content: flex-start;
+  }
+
+  /* dialog and tab chrome: antd defaults here are ~22–32px */
+  .ant-modal-close,
+  .ant-modal-close-x {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+
+  .ant-tabs-tab,
+  .ant-tabs-tab-btn,
+  .ant-segmented-item {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+/* ≤480: the primary (last) header action spans the full width */
+@media (max-width: 480px) {
+  .kv-shell .kv-page-header .kv-page-actions .ant-space-item:last-child {
+    flex: 1 1 100%;
+  }
+
+  .kv-shell .kv-page-header .kv-page-actions .ant-space-item:last-child > .ant-btn {
+    width: 100%;
   }
 }
 
@@ -1459,10 +1605,10 @@ body {
   gap: var(--kv-space-3);
   margin-bottom: var(--kv-space-4);
   padding: 10px var(--kv-space-4);
-  border: 1px solid color-mix(in srgb, var(--kv-accent, #d97706) 45%, transparent);
-  border-radius: var(--kv-radius, 10px);
-  background: color-mix(in srgb, var(--kv-accent, #d97706) 12%, var(--kv-surface, #fff));
-  color: var(--kv-text, #1f2937);
+  border: 1px solid color-mix(in srgb, var(--kv-accent) 45%, transparent);
+  border-radius: var(--kv-radius);
+  background: color-mix(in srgb, var(--kv-accent) 12%, var(--kv-surface));
+  color: var(--kv-text);
   font-size: 13px;
   line-height: 1.35;
 }
@@ -1473,15 +1619,4 @@ body {
 
 .kv-impersonation__exit {
   flex: none;
-}
-
-@media (max-width: 768px) {
-  .kv-impersonation {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .kv-impersonation__exit {
-    align-self: flex-end;
-  }
 }

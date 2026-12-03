@@ -193,12 +193,13 @@ func TestReportDataCanonicalShape(t *testing.T) {
 	mock.ExpectQuery(q("SELECT 1 FROM session_topics WHERE id = ? AND session_id = ? AND school_id = ?")).
 		WithArgs(int64(5), int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"1"}).AddRow(1))
-	// buildReportData — session snapshot.
+	// buildReportData — session snapshot (with the optional per-session logo).
 	mock.ExpectQuery(q("SELECT id, name, date, location, status, program_id, program_name_snap")).
 		WithArgs(int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date", "location",
-			"status", "program_id", "program_name_snap"}).
-			AddRow(2, "Sesi A", fixedTS, "Lab Ruang 2", "OPENED", 9, "Program A"))
+			"status", "program_id", "program_name_snap", "logo_path", "school_name"}).
+			AddRow(2, "Sesi A", fixedTS, "Lab Ruang 2", "OPENED", 9, "Program A",
+				"1/session-logos/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png", "Kidversa"))
 	// Topic badge snap + live program badge.
 	mock.ExpectQuery(q("SELECT topic_name_snap, badge_name_snap, badge_image_snap")).
 		WithArgs(int64(5), int64(2), int64(1)).
@@ -265,6 +266,8 @@ func TestReportDataCanonicalShape(t *testing.T) {
 	require.Equal(t, "2026-01-02", sess["date"])
 	require.Equal(t, "Lab Ruang 2", sess["location"])
 	require.Equal(t, "OPENED", sess["status"])
+	require.Equal(t, "Kidversa", sess["school_name"])
+	require.Equal(t, "/uploads/1/session-logos/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png", sess["logo_url"])
 	require.Equal(t, "Program A", data["program"].(map[string]any)["name"])
 	topic := data["topic"].(map[string]any)
 	require.Equal(t, float64(5), topic["stid"])
@@ -332,8 +335,8 @@ func TestReportDataCanonicalShape(t *testing.T) {
 	mock.ExpectQuery(q("SELECT id, name, date, location, status, program_id, program_name_snap")).
 		WithArgs(int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date", "location",
-			"status", "program_id", "program_name_snap"}).
-			AddRow(2, "Sesi A", fixedTS, "Lab Ruang 2", "OPENED", 9, "Program A"))
+			"status", "program_id", "program_name_snap", "logo_path", "school_name"}).
+			AddRow(2, "Sesi A", fixedTS, "Lab Ruang 2", "OPENED", 9, "Program A", nil, "Kidversa"))
 	mock.ExpectQuery(q("SELECT topic_name_snap, badge_name_snap, badge_image_snap")).
 		WithArgs(int64(5), int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"topic_name_snap", "badge_name_snap", "badge_image_snap"}).
@@ -595,8 +598,8 @@ func TestPublicReportStaysOpenForInactiveChild(t *testing.T) {
 	mock.ExpectQuery(q("SELECT id, name, date, location, status, program_id, program_name_snap")).
 		WithArgs(int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date", "location",
-			"status", "program_id", "program_name_snap"}).
-			AddRow(2, "Sesi A", fixedTS, "Lab Ruang 2", "OPENED", 9, "Program A"))
+			"status", "program_id", "program_name_snap", "logo_path", "school_name"}).
+			AddRow(2, "Sesi A", fixedTS, "Lab Ruang 2", "OPENED", 9, "Program A", nil, "Kidversa"))
 	mock.ExpectQuery(q("SELECT topic_name_snap, badge_name_snap, badge_image_snap")).
 		WithArgs(int64(5), int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"topic_name_snap", "badge_name_snap", "badge_image_snap"}).

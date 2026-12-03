@@ -1,0 +1,20 @@
+/* Shared short hint (Hint.tsx): quiet inline wrapper, no extra surface of its
+   own — the dark antd tooltip skin is inherited from the house theme. */
+
+.kv-hint__trigger,
+.kv-hint__target {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The disabled-reason wrapper is a real focus stop; give it the same ring as
+   the controls it wraps so keyboard users can see where they are. */
+.kv-hint__target:focus-visible {
+  outline: 2px solid var(--kv-violet);
+  outline-offset: 2px;
+}
+
+.kv-hint .ant-tooltip-inner {
+  font-size: 11px;
+  line-height: 16px;
+}

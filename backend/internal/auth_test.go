@@ -362,6 +362,78 @@ func TestAuthResetSuccessRotatesPasswordAndRevokesSessions(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Reset verify: read-only middle step (wizard email → code → password)
+// ---------------------------------------------------------------------------
+
+func TestAuthResetVerifySuccessLeavesCodeUsable(t *testing.T) {
+	s, mock := newTestServer(t)
+	app := newTestApp(t, s)
+
+	mock.ExpectQuery(sqlUserByEmail).WithArgs("fas@school.id").WillReturnRows(sqlFASRow())
+	mock.ExpectQuery(q("FROM reset_tokens WHERE user_id = ? AND source = 'SELF' ORDER BY id DESC LIMIT 20")).
+		WithArgs(int64(3)).
+		WillReturnRows(resetRows(9, sha256Hex("aabbccdd"), time.Now().Add(time.Hour), nil, nil))
+
+	res := jsonReq(t, app, "POST", "/api/auth/reset/verify",
+		map[string]any{"email": " FAS@School.ID ", "code": " aabbccdd "}, nil)
+	data := requireDataEnvelope(t, res).(map[string]any)
+	require.Equal(t, true, data["verified"],
+		"verification must normalize inputs and answer {verified:true}")
+	// No UPDATE/DELETE expectation: a successful verify must not consume the code.
+}
+
+func TestAuthResetVerifyRejectsInvalidCodes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows *sqlmock.Rows
+		want string
+	}{
+		{"wrong code", resetRows(9, sha256Hex("something-else"), time.Now().Add(time.Hour), nil, nil), CodeValidation},
+		{"expired", resetRows(9, sha256Hex("aabbccdd"), time.Now().Add(-time.Minute), nil, nil), CodeResetExpired},
+		{"used", resetRows(9, sha256Hex("aabbccdd"), time.Now().Add(time.Hour), time.Now(), nil), CodeResetUsed},
+		{"revoked", resetRows(9, sha256Hex("aabbccdd"), time.Now().Add(time.Hour), nil, time.Now()), CodeResetUsed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, mock := newTestServer(t)
+			app := newTestApp(t, s)
+			mock.ExpectQuery(sqlUserByEmail).WithArgs("fas@school.id").WillReturnRows(sqlFASRow())
+			mock.ExpectQuery(q("FROM reset_tokens WHERE user_id = ? AND source = 'SELF' ORDER BY id DESC LIMIT 20")).
+				WithArgs(int64(3)).WillReturnRows(tc.rows)
+
+			res := jsonReq(t, app, "POST", "/api/auth/reset/verify", resetBody("aabbccdd"), nil)
+			requireErrEnvelope(t, res, tc.want)
+		})
+	}
+}
+
+func TestAuthResetVerifyValidatesAndMapsDBFailures(t *testing.T) {
+	t.Run("empty code", func(t *testing.T) {
+		s, _ := newTestServer(t)
+		app := newTestApp(t, s)
+		res := jsonReq(t, app, "POST", "/api/auth/reset/verify",
+			map[string]any{"email": "fas@school.id", "code": "  "}, nil)
+		requireErrEnvelope(t, res, CodeValidation)
+	})
+	t.Run("unknown email", func(t *testing.T) {
+		s, mock := newTestServer(t)
+		app := newTestApp(t, s)
+		mock.ExpectQuery(sqlUserByEmail).WithArgs("ghost@school.id").WillReturnError(sql.ErrNoRows)
+		res := jsonReq(t, app, "POST", "/api/auth/reset/verify",
+			map[string]any{"email": "ghost@school.id", "code": "aabbccdd"}, nil)
+		requireErrEnvelope(t, res, CodeValidation)
+	})
+	t.Run("candidate read failure", func(t *testing.T) {
+		s, mock := newTestServer(t)
+		app := newTestApp(t, s)
+		mock.ExpectQuery(sqlUserByEmail).WithArgs("fas@school.id").WillReturnRows(sqlFASRow())
+		mock.ExpectQuery(q("FROM reset_tokens WHERE user_id = ? AND source = 'SELF' ORDER BY id DESC LIMIT 20")).
+			WithArgs(int64(3)).WillReturnError(errors.New("candidates down"))
+		res := jsonReq(t, app, "POST", "/api/auth/reset/verify", resetBody("aabbccdd"), nil)
+		requireErrEnvelope(t, res, CodeDBUnavailable)
+	})
+}
+
+// ---------------------------------------------------------------------------
 // Forgot: always {sent:true}
 // ---------------------------------------------------------------------------
 

@@ -89,3 +89,25 @@
   line-height: 16px;
 }
 
+/* ---------- touch targets ----------
+   One query for narrow viewports AND for any coarse / hover-less pointer: a
+   820px portrait tablet gets the same 44px targets as a 360px phone. The
+   desktop rules above stay untouched, so nothing looks oversized on a mouse. */
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  /* an anchor, so the global .ant-btn min-height rule never reaches it */
+  .kv-sessions-name > a {
+    display: inline-block;
+    min-height: 44px;
+    line-height: 44px;
+  }
+
+  /* the assignment badge is now a keyboard/touch stop inside Hint */
+  .kv-session-mine {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding-inline: var(--kv-space-2);
+  }
+}
+

@@ -197,6 +197,21 @@ export interface PickedMission {
   name: string
 }
 
+/** One AI-assisted mission suggestion (`POST P/missions/suggest`). */
+export interface MissionSuggestion {
+  mission_id: number
+  name: string
+  /** Integer 0..100; the server sorts the list descending. */
+  probability: number
+}
+
+/** Result envelope for `POST P/missions/suggest` (picks are auto-saved server-side). */
+export interface MissionSuggestionResult {
+  missions: MissionSuggestion[]
+  model: string | null
+  generated_at: string
+}
+
 export interface PublicLink {
   kind: 'REPORT' | 'GALLERY'
   url: string

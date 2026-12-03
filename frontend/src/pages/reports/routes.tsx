@@ -1,7 +1,9 @@
-/** Report routes (REQ9): `/sessions/:sid/reports` redirects to the topic
- * picker; `/topics` → `/topics/:stid` (participant table + batch submit) →
- * `/topics/:stid/children/:cid` (focused single-child report edit) — all roles
- * (server scopes FAS to own/reduced groups, 02§2b). */
+/** Report routes (REQ9): `/reports` is the session picker; selecting a row opens
+ * `/reports/:sid/topics` (topic picker) → `/reports/:sid/topics/:stid`
+ * (participant table + batch submit) → `/reports/:sid/topics/:stid/children/:cid`
+ * (focused single-child report edit). The whole flow stays under the `/reports`
+ * route family — reports are session-scoped data, not a nested `/sessions` URL.
+ * All roles (server scopes FAS to own/reduced groups, 02§2b). */
 import type { RouteObject } from 'react-router'
 import { Navigate, useParams } from 'react-router'
 import { RequireRole } from '../../router'
@@ -13,12 +15,20 @@ import ReportsTopicsPage from '../reports/ReportsTopicsPage'
 /** Old entry point: reports are entered through the topic picker now. */
 function ReportsRedirect() {
   const { sid } = useParams()
-  return <Navigate to={`/sessions/${sid}/reports/topics`} replace />
+  return <Navigate to={`/reports/${sid}/topics`} replace />
 }
 
 export const reportsRoutes: RouteObject[] = [
   {
-    path: '/sessions/:sid/reports',
+    path: '/reports',
+    element: (
+      <RequireRole>
+        <ReportsIndexPage />
+      </RequireRole>
+    ),
+  },
+  {
+    path: '/reports/:sid',
     element: (
       <RequireRole>
         <ReportsRedirect />
@@ -26,7 +36,7 @@ export const reportsRoutes: RouteObject[] = [
     ),
   },
   {
-    path: '/sessions/:sid/reports/topics',
+    path: '/reports/:sid/topics',
     element: (
       <RequireRole>
         <ReportsTopicsPage />
@@ -34,7 +44,7 @@ export const reportsRoutes: RouteObject[] = [
     ),
   },
   {
-    path: '/sessions/:sid/reports/topics/:stid',
+    path: '/reports/:sid/topics/:stid',
     element: (
       <RequireRole>
         <ReportsParticipantsPage />
@@ -42,18 +52,10 @@ export const reportsRoutes: RouteObject[] = [
     ),
   },
   {
-    path: '/sessions/:sid/reports/topics/:stid/children/:cid',
+    path: '/reports/:sid/topics/:stid/children/:cid',
     element: (
       <RequireRole>
         <ReportsPage />
-      </RequireRole>
-    ),
-  },
-  {
-    path: '/reports',
-    element: (
-      <RequireRole>
-        <ReportsIndexPage />
       </RequireRole>
     ),
   },

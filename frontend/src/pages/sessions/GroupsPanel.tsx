@@ -20,8 +20,18 @@
  * Refreshes: own-200 explicit reload + SSE `group.changed`/`member.changed`;
  * the children picker list also refetches on `child.changed`.
  */
-import { useEffect, useState, type ReactNode } from 'react'
-import { Alert, App as AntApp, Button, Card, Input, Modal, Space, Typography } from 'antd'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Alert,
+  App as AntApp,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Space,
+  Typography,
+  type RefSelectProps,
+} from 'antd'
 import {
   DeleteOutlined,
   EditOutlined,
@@ -144,6 +154,19 @@ export default function GroupsPanel({
   const memberModalGroup = detail.groups.find((group) => group.gid === memberModalGid) ?? null
   const memberTotal = detail.groups.reduce((sum, group) => sum + group.member_count, 0)
 
+  // One child → one group per session. The picker needs the whole map (not just
+  // this group's members) so children in sibling groups are visibly blocked
+  // instead of failing later with CHILD_DUPLICATE.
+  const assignedGroups = useMemo(() => {
+    const assigned = new Map<number, { gid: number; name: string }>()
+    for (const group of detail.groups) {
+      for (const member of group.members ?? []) {
+        assigned.set(member.child_id, { gid: group.gid, name: group.name })
+      }
+    }
+    return assigned
+  }, [detail.groups])
+
   return (
     <section className="kv-groups-section">
       <div className="kv-section-head">
@@ -157,6 +180,7 @@ export default function GroupsPanel({
         </div>
         {canEditRoster ? (
           <Button
+            className="kv-group-card__add"
             size="small"
             icon={<PlusOutlined aria-hidden="true" />}
             onClick={() => setGroupModal({ open: true, editing: null })}
@@ -334,6 +358,7 @@ export default function GroupsPanel({
           sid={sid}
           group={memberModalGroup}
           rows={children}
+          assignedGroups={assignedGroups}
           onCancel={() => setMemberModalGid(null)}
           onDone={(addedIds) => {
             setMemberModalGid(null)
@@ -527,23 +552,56 @@ function MemberAddModal({
   sid,
   group,
   rows,
+  assignedGroups,
   onCancel,
   onDone,
 }: {
   sid: number
   group: SessionGroup
   rows: ChildRow[]
+  assignedGroups: Map<number, { gid: number; name: string }>
   onCancel: () => void
   onDone: (addedChildIds: number[]) => void
 }) {
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation('common')
+  const selectRef = useRef<RefSelectProps>(null)
   const [selected, setSelected] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const existing = (group.members ?? []).map((member) => member.child_id)
+
+  const existing = new Set((group.members ?? []).map((member) => member.child_id))
+  const blocked = new Set([...assignedGroups.keys(), ...existing])
+  const availableCount = rows.filter((child) => !blocked.has(child.id)).length
+  const hintId = 'kv-member-add-children-hint'
+  const fieldError =
+    error instanceof ApiError && (error.code === 'CHILD_DUPLICATE' || error.code === 'VALIDATION')
+
+  const blockedReason = (childId: number): string => {
+    if (existing.has(childId)) return t('group.inThisGroup')
+    const assigned = assignedGroups.get(childId)
+    return assigned ? t('group.inGroup', { name: assigned.name }) : t('group.unavailable')
+  }
+
+  const renderChildOption = (child: ChildRow, state: { disabled: boolean }) => {
+    const reason = state.disabled ? blockedReason(child.id) : null
+    return (
+      <div className="kv-child-option">
+        <span className="kv-child-option__id">
+          <span className="kv-child-option__name">{child.name}</span>
+          <span className="kv-child-option__meta">
+            {child.age} · {child.school}
+          </span>
+        </span>
+        {reason ? (
+          <span className="kv-child-option__status">{reason}</span>
+        ) : null}
+      </div>
+    )
+  }
 
   const add = async () => {
+    if (busy || selected.length === 0) return
     setBusy(true)
     setError(null)
     try {
@@ -561,26 +619,79 @@ function MemberAddModal({
   return (
     <Modal
       open
-      title={`${t('group.addMembers')} — ${group.name}`}
+      className="kv-member-add"
+      width={560}
+      title={t('group.addMembersTitle', { name: group.name })}
       okText={t('group.addMembers')}
       cancelText={tc('actions.cancel')}
       confirmLoading={busy}
-      okButtonProps={{ disabled: selected.length === 0 }}
+      okButtonProps={{ disabled: selected.length === 0 || busy }}
+      cancelButtonProps={{ disabled: busy }}
       maskClosable={!busy}
+      closable={!busy}
+      keyboard={!busy}
+      afterOpenChange={(open) => {
+        if (open && availableCount > 0) selectRef.current?.focus()
+      }}
       onOk={add}
-      onCancel={onCancel}
+      onCancel={() => {
+        if (!busy) onCancel()
+      }}
     >
-      <Space direction="vertical" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">{t('form.childrenHint')}</Typography.Text>
-        <ChildPicker
-          rows={rows}
-          value={selected}
-          excludeIds={existing}
-          onChange={setSelected}
-          ariaLabel={t('form.children')}
-        />
+      <div className="kv-member-add__body">
+        <p className="kv-member-add__context">
+          {group.member_count === 0
+            ? t('group.noMembers')
+            : t('group.memberCount', { count: group.member_count })}
+        </p>
+
+        {availableCount === 0 ? (
+          <EmptyState
+            variant="table"
+            title={rows.length === 0 ? t('group.noActiveChildren') : t('group.noAvailableChildren')}
+            description={
+              rows.length === 0
+                ? t('group.noActiveChildrenHint')
+                : t('group.noAvailableChildrenHint')
+            }
+          />
+        ) : (
+          <>
+            <div className="kv-field">
+              <div className="kv-member-add__label-row">
+                <label className="kv-field-label" htmlFor="kv-member-add-children">
+                  {t('form.children')}
+                </label>
+                <span className="kv-member-add__available">
+                  {t('group.available', { count: availableCount })}
+                </span>
+              </div>
+              <ChildPicker
+                id="kv-member-add-children"
+                selectRef={selectRef}
+                rows={rows}
+                value={selected}
+                excludeIds={[...blocked]}
+                onChange={(next) => {
+                  setSelected(next)
+                  if (fieldError) setError(null)
+                }}
+                ariaLabel={t('form.children')}
+                ariaDescribedBy={hintId}
+                ariaInvalid={fieldError}
+                required
+                renderOption={renderChildOption}
+              />
+            </div>
+            <p id={hintId} className="kv-member-add__hint">
+              {t('form.childrenHint')}
+            </p>
+          </>
+        )}
+
         {error ? (
           <Alert
+            className="kv-member-add__error"
             type="error"
             showIcon
             message={
@@ -590,7 +701,7 @@ function MemberAddModal({
             }
           />
         ) : null}
-      </Space>
+      </div>
     </Modal>
   )
 }

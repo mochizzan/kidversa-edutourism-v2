@@ -104,8 +104,19 @@ function buildCrumbs(
         { key: 'consent', label: t('consent'), to: '/consent' },
         { key: 'session', label: session },
       ]
-    case 'reports':
-      return [{ key: 'reports', label: t('reports') }]
+    case 'reports': {
+      // Reports stay under /reports in the URL, but the data is session-scoped:
+      // keep the Sessions → Session → Reports hierarchy in the trail.
+      if (!second) return [{ key: 'reports', label: t('reports') }]
+      const sessions: Crumb = { key: 'sessions', label: t('sessions'), to: '/sessions' }
+      const sessionCrumb: Crumb = { key: 'session', label: session }
+      if (!third) return [sessions, sessionCrumb]
+      return [
+        sessions,
+        { ...sessionCrumb, to: `/sessions/${second}` },
+        { key: 'reports', label: t('reports') },
+      ]
+    }
     case 'children':
       return [{ key: 'children', label: t('children') }]
     case 'users':

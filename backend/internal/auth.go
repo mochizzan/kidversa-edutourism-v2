@@ -603,6 +603,9 @@ func (s *Server) RegisterAuth(api fiber.Router) {
 	api.Post("/auth/register", newLimiter(5, time.Minute, keyIP), s.handleRegister)
 	api.Post("/auth/login", newLimiter(10, time.Minute, keyIPEmail), s.handleLogin)
 	api.Post("/auth/forgot", newLimiter(3, 15*time.Minute, keyIPEmail), s.handleForgot)
+	// Verify is read-only: it checks email + code but never consumes the code,
+	// so the wizard can gate the new-password step on a server decision.
+	api.Post("/auth/reset/verify", newLimiter(5, 15*time.Minute, keyIPEmail), s.handleResetVerify)
 	api.Post("/auth/reset", newLimiter(5, 15*time.Minute, keyIPEmail), s.handleReset)
 	api.Post("/auth/refresh", newLimiter(30, time.Minute, keyIP), s.refreshAuth(), s.handleRefresh)
 	api.Post("/auth/logout", s.authed(), s.handleLogout)
@@ -611,6 +614,8 @@ func (s *Server) RegisterAuth(api fiber.Router) {
 	api.Post("/auth/profile-photo", s.authed(), s.handleProfilePhotoPost)
 	api.Delete("/auth/profile-photo", s.authed(), s.handleProfilePhotoDelete)
 	api.Post("/auth/change-password", s.authed(), s.handleChangePassword)
+	api.Post("/auth/deactivate", s.authed(), s.handleDeactivate)
+	api.Post("/auth/delete-account", s.authed(), s.handleDeleteAccount)
 	api.Post("/auth/switch-school", s.authed(), s.handleSwitchSchool)
 	api.Get("/auth/schools", newLimiter(60, time.Minute, keyIP), s.handleAuthSchools)
 
@@ -798,16 +803,19 @@ func (s *Server) handleForgot(c fiber.Ctx) error {
 	if u.Role != "SA" {
 		school = sql.NullInt64{Int64: u.SchoolID, Valid: true}
 	}
+	// One clock read for both the token expiry and the email's request-time
+	// cue, so the two can never disagree.
+	now := s.now()
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO reset_tokens (school_id, user_id, code_hash, code_plain, expires_at)
 		 VALUES (?, ?, ?, ?, ?)`,
-		school, u.ID, sha256Hex(code), code, s.now().Add(s.cfg.ResetTTL))
+		school, u.ID, sha256Hex(code), code, now.Add(s.cfg.ResetTTL))
 	if err != nil {
 		return failDB(c, err)
 	}
 	rowID, _ := res.LastInsertId()
 
-	if mailErr := s.sendResetMail(u.Email, code); mailErr != nil {
+	if mailErr := s.sendResetMail(u.Email, u.Name, code, now); mailErr != nil {
 		slog.Warn("reset mail failed", "err", mailErr, "user_id", u.ID)
 		if _, mErr := s.db.ExecContext(ctx,
 			`UPDATE reset_tokens SET mail_failed = TRUE WHERE id = ?`, rowID); mErr != nil {
@@ -826,6 +834,101 @@ type resetReq struct {
 	Email       string `json:"email"`
 	Code        string `json:"code"`
 	NewPassword string `json:"new_password"`
+}
+
+type resetVerifyReq struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+// resetCandidate is one SELF-service code row, as seen by both the read-only
+// verify step and the final password-changing step.
+type resetCandidate struct {
+	id      int64
+	exp     time.Time
+	used    sql.NullTime
+	revoked sql.NullTime
+}
+
+// resetCandidateResult carries either a usable candidate or a business error
+// code/message pair (empty code = success). DB faults are returned as err.
+type resetCandidateResult struct {
+	candidate *resetCandidate
+	code      string
+	message   string
+}
+
+// findResetCandidate is the ONE lookup+compare+state check for a SELF code.
+// verify and reset share it so the wizard's "code is valid" decision can never
+// drift from the final reset decision. It is read-only: no row is consumed.
+func (s *Server) findResetCandidate(ctx context.Context, userID int64, code string) (*resetCandidateResult, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, code_hash, expires_at, used_at, revoked_at
+		 FROM reset_tokens WHERE user_id = ? AND source = 'SELF' ORDER BY id DESC LIMIT 20`, userID)
+	if err != nil {
+		return nil, err
+	}
+	want := sha256Hex(code)
+	var found *resetCandidate
+	for rows.Next() {
+		var cand resetCandidate
+		var hash string
+		if err := rows.Scan(&cand.id, &hash, &cand.exp, &cand.used, &cand.revoked); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if subtle.ConstantTimeCompare([]byte(hash), []byte(want)) == 1 {
+			found = &cand
+			break
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if found == nil {
+		return &resetCandidateResult{code: CodeValidation, message: MsgValidation}, nil
+	}
+	if found.revoked.Valid || found.used.Valid {
+		return &resetCandidateResult{code: CodeResetUsed, message: MsgResetUsed}, nil
+	}
+	if !found.exp.After(s.now()) {
+		return &resetCandidateResult{code: CodeResetExpired, message: MsgResetExpired}, nil
+	}
+	return &resetCandidateResult{candidate: found}, nil
+}
+
+// handleResetVerify: read-only email+code validation for the wizard's middle
+// step. The same checks as handleReset run, but the code stays usable until
+// the final reset consumes it. Always a 200 envelope.
+func (s *Server) handleResetVerify(c fiber.Ctx) error {
+	var req resetVerifyReq
+	if !bindBody(c, &req) {
+		return nil
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	code := strings.TrimSpace(req.Code)
+	if !validEmail(email) || code == "" {
+		return fail(c, CodeValidation, MsgValidation)
+	}
+
+	ctx, cancel := dbCtx(c)
+	defer cancel()
+	u, err := s.userByEmail(ctx, email)
+	if err != nil && err != sql.ErrNoRows {
+		return failDB(c, err)
+	}
+	if u == nil {
+		return fail(c, CodeValidation, MsgValidation)
+	}
+	res, err := s.findResetCandidate(ctx, u.ID, code)
+	if err != nil {
+		return failDB(c, err)
+	}
+	if res.code != "" {
+		return fail(c, res.code, res.message)
+	}
+	return ok(c, fiber.Map{"verified": true})
 }
 
 // handleReset: constant-time hash compare (RESET_EXPIRED / RESET_USED / wrong
@@ -851,49 +954,14 @@ func (s *Server) handleReset(c fiber.Ctx) error {
 	if u == nil {
 		return fail(c, CodeValidation, MsgValidation)
 	}
-
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, code_hash, expires_at, used_at, revoked_at
-		 FROM reset_tokens WHERE user_id = ? AND source = 'SELF' ORDER BY id DESC LIMIT 20`, u.ID)
+	res, err := s.findResetCandidate(ctx, u.ID, req.Code)
 	if err != nil {
 		return failDB(c, err)
 	}
-	type candidate struct {
-		id      int64
-		exp     time.Time
-		used    sql.NullTime
-		revoked sql.NullTime
+	if res.code != "" {
+		return fail(c, res.code, res.message)
 	}
-	want := sha256Hex(req.Code)
-	var found *candidate
-	var matched bool
-	now := s.now()
-	for rows.Next() {
-		var cand candidate
-		var hash string
-		if err := rows.Scan(&cand.id, &hash, &cand.exp, &cand.used, &cand.revoked); err != nil {
-			rows.Close()
-			return failDB(c, err)
-		}
-		if subtle.ConstantTimeCompare([]byte(hash), []byte(want)) == 1 {
-			matched = true
-			found = &cand
-			break
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return failDB(c, err)
-	}
-	if !matched {
-		return fail(c, CodeValidation, MsgValidation)
-	}
-	if found.revoked.Valid || found.used.Valid {
-		return fail(c, CodeResetUsed, MsgResetUsed)
-	}
-	if !found.exp.After(now) {
-		return fail(c, CodeResetExpired, MsgResetExpired)
-	}
+	found := res.candidate
 
 	newHash, err := hashPassword(req.NewPassword)
 	if err != nil {
@@ -905,13 +973,13 @@ func (s *Server) handleReset(c fiber.Ctx) error {
 		return failDB(c, err)
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx,
+	upd, err := tx.ExecContext(ctx,
 		`UPDATE reset_tokens SET used_at = NOW(), code_plain = NULL
 		 WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`, found.id)
 	if err != nil {
 		return failDB(c, err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n, _ := upd.RowsAffected(); n == 0 {
 		return fail(c, CodeResetUsed, MsgResetUsed) // lost the single-use race
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -1066,28 +1134,86 @@ func (s *Server) handleMe(c fiber.Ctx) error {
 	return ok(c, payload)
 }
 
+// profileReq: all fields are optional so the original name-only calls keep
+// working; current_password is only needed when the email actually changes.
 type profileReq struct {
-	Name string `json:"name"`
+	Name            *string `json:"name"`
+	Email           *string `json:"email"`
+	CurrentPassword *string `json:"current_password"`
 }
 
-// handleProfile changes the caller's display name (password lives on
-// change-password; email edits live on /api/users for admin rows).
+// handleProfile changes the caller's display name and/or email. Password
+// changes live on change-password; a new email re-verifies the current one
+// (no session revocation, SA may edit both fields).
 func (s *Server) handleProfile(c fiber.Ctx) error {
 	var req profileReq
 	if !bindBody(c, &req) {
 		return nil
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" || len(name) > maxPersonNameLen {
+	u, _ := c.Locals(kvUser).(*userRow)
+	if req.Name == nil && req.Email == nil {
 		return fail(c, CodeValidation, MsgValidation)
 	}
-	u, _ := c.Locals(kvUser).(*userRow)
+
 	ctx, cancel := dbCtx(c)
 	defer cancel()
-	if _, err := s.db.ExecContext(ctx, `UPDATE users SET name = ? WHERE id = ?`, name, u.ID); err != nil {
+
+	var set []string
+	var args []any
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" || len(name) > maxPersonNameLen {
+			return fail(c, CodeValidation, MsgValidation)
+		}
+		set, args = append(set, "name = ?"), append(args, name)
+	}
+	if req.Email != nil {
+		email := strings.ToLower(strings.TrimSpace(*req.Email))
+		if !validEmail(email) {
+			return fail(c, CodeValidation, MsgValidation)
+		}
+		// Re-verification and uniqueness apply ONLY to a real address change.
+		if email != u.Email {
+			if req.CurrentPassword == nil || strings.TrimSpace(*req.CurrentPassword) == "" {
+				return fail(c, CodeValidation, MsgValidation)
+			}
+			var hash string
+			if err := s.db.QueryRowContext(ctx,
+				`SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+				if err == sql.ErrNoRows {
+					return fail(c, CodeAccountInactive, MsgAccountInactive)
+				}
+				return failDB(c, err)
+			}
+			if !checkPassword(hash, *req.CurrentPassword) {
+				return fail(c, CodeInvalidCredentials, MsgInvalidCredentials)
+			}
+			var exists int
+			if err := s.db.QueryRowContext(ctx,
+				`SELECT EXISTS(SELECT 1 FROM users WHERE email = ? AND id <> ?)`, email, u.ID).
+				Scan(&exists); err != nil {
+				return failDB(c, err)
+			}
+			if exists == 1 {
+				return fail(c, CodeEmailTaken, MsgEmailTaken)
+			}
+		}
+		set, args = append(set, "email = ?"), append(args, email)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		"UPDATE users SET "+strings.Join(set, ", ")+` WHERE id = ?`,
+		append(args, u.ID)...); err != nil {
+		if isDuplicateErr(err) {
+			return fail(c, CodeEmailTaken, MsgEmailTaken)
+		}
 		return failDB(c, err)
 	}
-	u.Name = name
+	if req.Name != nil {
+		u.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Email != nil {
+		u.Email = strings.ToLower(strings.TrimSpace(*req.Email))
+	}
 	return ok(c, fiber.Map{"user": u.json()})
 }
 
@@ -1209,6 +1335,143 @@ func (s *Server) handleChangePassword(c fiber.Ctx) error {
 		return failDB(c, err)
 	}
 	return ok(c, fiber.Map{"changed": true})
+}
+
+type selfPasswordReq struct {
+	CurrentPassword string `json:"current_password"`
+}
+
+// handleDeactivate: the caller disables their own account and revokes every
+// active refresh row. SA has no self-deactivation (FORBIDDEN_ROLE).
+func (s *Server) handleDeactivate(c fiber.Ctx) error {
+	var req selfPasswordReq
+	if !bindBody(c, &req) {
+		return nil
+	}
+	if strings.TrimSpace(req.CurrentPassword) == "" {
+		return fail(c, CodeValidation, MsgValidation)
+	}
+	u, _ := c.Locals(kvUser).(*userRow)
+	if u.Role == "SA" {
+		return fail(c, CodeForbiddenRole, MsgForbiddenRole)
+	}
+
+	ctx, cancel := dbCtx(c)
+	defer cancel()
+	var hash string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+		if err == sql.ErrNoRows {
+			return fail(c, CodeAccountInactive, MsgAccountInactive)
+		}
+		return failDB(c, err)
+	}
+	if !checkPassword(hash, req.CurrentPassword) {
+		return fail(c, CodeInvalidCredentials, MsgInvalidCredentials)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failDB(c, err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE users SET is_active = FALSE WHERE id = ?`, u.ID); err != nil {
+		return failDB(c, err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL`,
+		u.ID); err != nil {
+		return failDB(c, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failDB(c, err)
+	}
+
+	s.publish(u.SchoolID, Frame{Entity: "user.changed", EntityID: u.ID, Action: "updated"})
+	return ok(c, fiber.Map{"deactivated": true})
+}
+
+// handleDeleteAccount: self-service hard delete with the same HAS_OPEN_GROUPS
+// gate as the admin deleteUser route. Only the caller's own row and its
+// refresh/reset rows are removed; snapshots/photos elsewhere stay intact.
+// SA has no self-deletion (FORBIDDEN_ROLE).
+func (s *Server) handleDeleteAccount(c fiber.Ctx) error {
+	var req selfPasswordReq
+	if !bindBody(c, &req) {
+		return nil
+	}
+	if strings.TrimSpace(req.CurrentPassword) == "" {
+		return fail(c, CodeValidation, MsgValidation)
+	}
+	u, _ := c.Locals(kvUser).(*userRow)
+	if u.Role == "SA" {
+		return fail(c, CodeForbiddenRole, MsgForbiddenRole)
+	}
+
+	ctx, cancel := dbCtx(c)
+	defer cancel()
+	var hash string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+		if err == sql.ErrNoRows {
+			return fail(c, CodeAccountInactive, MsgAccountInactive)
+		}
+		return failDB(c, err)
+	}
+	if !checkPassword(hash, req.CurrentPassword) {
+		return fail(c, CodeInvalidCredentials, MsgInvalidCredentials)
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT g.id, s.id, s.name FROM session_groups g
+		 JOIN sessions s ON s.id = g.session_id
+		 WHERE g.facilitator_id = ? AND s.status = 'OPENED' ORDER BY g.id LIMIT 50`, u.ID)
+	if err != nil {
+		return failDB(c, err)
+	}
+	var open []openGroup
+	for rows.Next() {
+		var g openGroup
+		if err := rows.Scan(&g.GID, &g.SessionID, &g.SessionName); err != nil {
+			rows.Close()
+			return failDB(c, err)
+		}
+		open = append(open, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return failDB(c, err)
+	}
+	if len(open) > 0 {
+		// E31 ships "+ list" (envelope-compatible superset).
+		return c.Status(200).JSON(fiber.Map{"error": fiber.Map{
+			"code": CodeHasOpenGroups, "message": MsgHasOpenGroups, "groups": open,
+		}})
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failDB(c, err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM refresh_tokens WHERE user_id = ? AND impersonated_by IS NULL`, u.ID); err != nil {
+		return failDB(c, err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM reset_tokens WHERE user_id = ? AND source = 'SELF'`, u.ID); err != nil {
+		return failDB(c, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, u.ID); err != nil {
+		return failDB(c, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failDB(c, err)
+	}
+
+	s.publish(u.SchoolID, Frame{Entity: "user.changed", EntityID: u.ID, Action: "deleted"})
+	return ok(c, fiber.Map{"deleted": true})
 }
 
 type switchSchoolReq struct {

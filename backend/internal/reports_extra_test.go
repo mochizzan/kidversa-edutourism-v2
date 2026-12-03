@@ -299,8 +299,8 @@ func rpxExpectSessionSnapshot(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
 		WithArgs(int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date", "location",
-			"status", "program_id", "program_name_snap"}).
-			AddRow(2, "Sesi A", fixedTS, "Ruang 1", "OPENED", 9, "Program X"))
+			"status", "program_id", "program_name_snap", "logo_path", "school_name"}).
+			AddRow(2, "Sesi A", fixedTS, "Ruang 1", "OPENED", 9, "Program X", nil, "Kidversa"))
 }
 
 func rpxExpectTopicSnapshot(mock sqlmock.Sqlmock, badgeName, badgeImage any) {
@@ -719,20 +719,26 @@ func rpxExpectMissionPutPrefix(mock sqlmock.Sqlmock, childActive bool) {
 
 // rpxExpectMissionPutStatus wires the OPENED status probe after the prefix.
 func rpxExpectMissionPutStatus(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
-		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
+	rpxExpectMissionPutStatusAs(mock, "OPENED")
 }
 
-// TestRpxMissionPutGateAndValidationBranches: FINISHED blocks the replace
-// (FL-16), unknown topic/child are NOT_FOUND, inactive child is
-// CHILD_INACTIVE and bad pick sets (id ≤ 0, unknown mission, unlinked
-// mission, duplicate id) are VALIDATION — each before any Tx starts.
+// rpxExpectMissionPutStatusAs wires a caller-chosen status probe.
+func rpxExpectMissionPutStatusAs(mock sqlmock.Sqlmock, status string) {
+	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
+		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows(status))
+}
+
+// TestRpxMissionPutGateAndValidationBranches: DRAFT blocks the replace
+// (report content needs OPENED or FINISHED, decision 75), unknown topic/child
+// are NOT_FOUND, inactive child is CHILD_INACTIVE and bad pick sets (id ≤ 0,
+// unknown mission, unlinked mission, duplicate id) are VALIDATION — each
+// before any Tx starts.
 func TestRpxMissionPutGateAndValidationBranches(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
 	h := hAdmin(t, s)
 
-	// FINISHED → SESSION_LOCKED.
+	// DRAFT → SESSION_LOCKED (FINISHED stays writable, decision 75).
 	rpxExpectAuthAdmin(mock)
 	mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM session_members WHERE session_id = ? AND child_id = ?)")).
 		WithArgs(int64(2), int64(30)).
@@ -743,8 +749,7 @@ func TestRpxMissionPutGateAndValidationBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT is_active FROM children WHERE id = ? AND school_id = ?")).
 		WithArgs(int64(30), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
-	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
-		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("FINISHED"))
+	rpxExpectMissionPutStatusAs(mock, "DRAFT")
 	res := jsonReq(t, app, "PUT", missionPutPath, map[string]any{"mission_ids": []int64{11}}, h)
 	requireErrEnvelope(t, res, CodeSessionLocked)
 
@@ -800,6 +805,42 @@ func TestRpxMissionPutGateAndValidationBranches(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"linked"}).AddRow(1))
 	res = jsonReq(t, app, "PUT", missionPutPath, map[string]any{"mission_ids": []int64{11, 11}}, h)
 	requireErrEnvelope(t, res, CodeValidation)
+}
+
+// TestRpxMissionPutOnFinishedReplaceSet: a closed session still accepts a
+// mission pick replace-set (decision 75) — the FINISHED status is writable
+// both at the pre-read and under the in-Tx FOR UPDATE re-read.
+func TestRpxMissionPutOnFinishedReplaceSet(t *testing.T) {
+	s, mock := newTestServer(t)
+	app := newTestApp(t, s)
+	h := hAdmin(t, s)
+
+	rpxExpectMissionPutPrefix(mock, true)
+	rpxExpectMissionPutStatusAs(mock, "FINISHED")
+	mock.ExpectQuery(q("SELECT name FROM missions WHERE id = ? AND school_id = ?")).
+		WithArgs(int64(11), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Misi 1"))
+	mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM mission_topics WHERE mission_id = ? AND topic_id = ?)")).
+		WithArgs(int64(11), int64(9)).
+		WillReturnRows(sqlmock.NewRows([]string{"linked"}).AddRow(1))
+	mock.ExpectBegin()
+	caxExpectStatusLockTx(mock, "FINISHED")
+	mock.ExpectExec(q("DELETE FROM report_missions")).
+		WithArgs(int64(2), int64(5), int64(30)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(q("INSERT INTO report_missions")).
+		WithArgs(int64(2), int64(5), int64(30), int64(11), "Misi 1", int64(1)).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+	mock.ExpectQuery(q("FROM report_missions")).
+		WithArgs(int64(2), int64(5), int64(30)).
+		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}).
+			AddRow(11, "Misi 1"))
+
+	res := jsonReq(t, app, "PUT", missionPutPath, map[string]any{"mission_ids": []int64{11}}, h)
+	data := requireDataEnvelope(t, res).([]any)
+	require.Len(t, data, 1)
+	require.Equal(t, float64(11), data[0].(map[string]any)["mission_id"])
 }
 
 // TestRpxMissionPutTxTroubleRollsBack: Begin/DELETE/INSERT failures map to
@@ -861,9 +902,10 @@ func TestRpxMissionPutTxTroubleRollsBack(t *testing.T) {
 }
 
 // TestRpxMissionPutStatusRaceRollsBack (B1a): the pre-read sees a writable
-// session but it finishes before the write Tx locks the row — the in-Tx
-// FOR UPDATE re-read (lockSessionEditable) answers SESSION_LOCKED and the
-// replace-set never runs (rollback, picks unchanged).
+// session but the in-Tx FOR UPDATE re-read (lockSessionEditable) finds a
+// non-writable status (DRAFT — e.g. an external reset) — the replace-set
+// never runs (rollback, picks unchanged). FINISHED is now writable, so a
+// close no longer invalidates the claim.
 func TestRpxMissionPutStatusRaceRollsBack(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
@@ -878,7 +920,7 @@ func TestRpxMissionPutStatusRaceRollsBack(t *testing.T) {
 		WithArgs(int64(11), int64(9)).
 		WillReturnRows(sqlmock.NewRows([]string{"linked"}).AddRow(1))
 	mock.ExpectBegin()
-	caxExpectStatusLockTx(mock, "FINISHED") // the rival transition won the lock
+	caxExpectStatusLockTx(mock, "DRAFT") // non-writable at lock time
 	mock.ExpectRollback()
 	res := jsonReq(t, app, "PUT", missionPutPath, map[string]any{"mission_ids": []int64{11}}, h)
 	requireErrEnvelope(t, res, CodeSessionLocked)
@@ -888,9 +930,10 @@ func TestRpxMissionPutStatusRaceRollsBack(t *testing.T) {
 // Narrative manual edit (PATCH)
 // ---------------------------------------------------------------------------
 
-// TestRpxNarrativePatchManualEditUpserts: a manual edit upserts the row
-// (model/generated_at stay null) and publishes the pair — narrative.changed
-// to the auth side and public report.changed for the parent pages.
+// TestRpxNarrativePatchManualEditUpserts: a manual edit on a FINISHED session
+// upserts the row (model/generated_at stay null) and publishes the pair —
+// narrative.changed to the auth side and public report.changed for the
+// parent pages (decision 75).
 func TestRpxNarrativePatchManualEditUpserts(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
@@ -905,9 +948,9 @@ func TestRpxNarrativePatchManualEditUpserts(t *testing.T) {
 		WithArgs(int64(5), int64(2), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"probe"}).AddRow(1))
 	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
-		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
+		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("FINISHED"))
 	mock.ExpectBegin()
-	caxExpectStatusLockTx(mock, "OPENED")
+	caxExpectStatusLockTx(mock, "FINISHED")
 	mock.ExpectExec(q("INSERT INTO narratives")).
 		WithArgs(int64(2), int64(5), int64(30), int64(1), "Cerita manual", int64(2)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -984,8 +1027,8 @@ func TestRpxNarrativePatchGateAndFailureBranches(t *testing.T) {
 	res := jsonReq(t, app, "PATCH", rpxNarrativePatchPath, map[string]any{"text": "Cerita"}, h)
 	requireErrEnvelope(t, res, CodeNotFound)
 
-	// FINISHED → SESSION_LOCKED (guards same as generate).
-	patchGates("FINISHED")
+	// DRAFT → SESSION_LOCKED (FINISHED stays editable, decision 75).
+	patchGates("DRAFT")
 	res = jsonReq(t, app, "PATCH", rpxNarrativePatchPath, map[string]any{"text": "Cerita"}, h)
 	requireErrEnvelope(t, res, CodeSessionLocked)
 
@@ -1033,9 +1076,9 @@ func TestRpxNarrativePatchGateAndFailureBranches(t *testing.T) {
 }
 
 // TestRpxNarrativePatchStatusRaceRollsBack (B1a): the pre-read sees OPENED
-// but the session finishes before the write Tx takes the row lock — the
-// in-Tx FOR UPDATE re-read answers SESSION_LOCKED, the manual edit never
-// lands (rollback) and no frame fires.
+// but the in-Tx FOR UPDATE re-read finds a non-writable status (DRAFT) —
+// the manual edit never lands (rollback) and no frame fires. FINISHED is
+// now writable, so a close no longer invalidates the claim.
 func TestRpxNarrativePatchStatusRaceRollsBack(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
@@ -1051,7 +1094,7 @@ func TestRpxNarrativePatchStatusRaceRollsBack(t *testing.T) {
 	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 	mock.ExpectBegin()
-	caxExpectStatusLockTx(mock, "FINISHED") // the rival transition won the lock
+	caxExpectStatusLockTx(mock, "DRAFT") // non-writable at lock time
 	mock.ExpectRollback()
 	res := jsonReq(t, app, "PATCH", rpxNarrativePatchPath, map[string]any{"text": "Cerita"}, h)
 	requireErrEnvelope(t, res, CodeSessionLocked)
@@ -1061,9 +1104,9 @@ func TestRpxNarrativePatchStatusRaceRollsBack(t *testing.T) {
 // Narrative generate (POST) — success + failure branches
 // ---------------------------------------------------------------------------
 
-// TestRpxNarrativePostSuccessStoresAndPublishes: a successful Gemini call
-// upserts the generated narrative and publishes the pair; the response
-// carries the stored text with its model.
+// TestRpxNarrativePostSuccessStoresAndPublishes: a successful Gemini call on
+// a FINISHED session upserts the generated narrative and publishes the pair
+// (decision 75); the response carries the stored text with its model.
 func TestRpxNarrativePostSuccessStoresAndPublishes(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
@@ -1088,13 +1131,13 @@ func TestRpxNarrativePostSuccessStoresAndPublishes(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"name", "date", "topic_name_snap"}).
 			AddRow("Sesi A", fixedTS, "Topik A"))
 	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
-		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
+		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("FINISHED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
 			AddRow("Aktivitas A", 4, "Mandiri"))
 	mock.ExpectBegin()
-	caxExpectStatusLockTx(mock, "OPENED")
+	caxExpectStatusLockTx(mock, "FINISHED")
 	mock.ExpectExec(q("INSERT INTO narratives")).
 		WithArgs(int64(2), int64(5), int64(30), int64(1), "Ayu senang belajar hari ini.", "", int64(2)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -1148,11 +1191,12 @@ func TestRpxNarrativePostFailureBranches(t *testing.T) {
 				AddRow("Sesi A", fixedTS, "Topik A"))
 	}
 
-	// Locked session → SESSION_LOCKED (recorded like any non-DB failure).
+	// DRAFT session → SESSION_LOCKED (FINISHED stays writable, decision 75;
+	// recorded like any non-DB failure).
 	narrGates(activeChild())
 	sessionJoin()
 	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
-		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("FINISHED"))
+		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("DRAFT"))
 	rpxExpectIdemRecord(mock, route, "rpx-narr-post-2")
 	res := jsonReq(t, app, "POST", narrativePostPath, map[string]any{}, h)
 	requireErrEnvelope(t, res, CodeSessionLocked)
@@ -1228,10 +1272,10 @@ func TestRpxNarrativePostFailureBranches(t *testing.T) {
 }
 
 // TestRpxNarrativePostStatusRaceRollsBack (B1a): the pre-read sees OPENED
-// but the session finishes while Gemini is running — the in-Tx FOR UPDATE
-// re-read answers SESSION_LOCKED, the generated text never lands (rollback,
-// the old narrative is kept) and the failure envelope is recorded like any
-// other non-DB outcome.
+// but the in-Tx FOR UPDATE re-read finds a non-writable status (DRAFT) —
+// the generated text never lands (rollback, the old narrative is kept) and
+// the failure envelope is recorded like any other non-DB outcome. FINISHED
+// is now writable, so a close no longer invalidates the claim.
 func TestRpxNarrativePostStatusRaceRollsBack(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
@@ -1261,7 +1305,7 @@ func TestRpxNarrativePostStatusRaceRollsBack(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
 			AddRow("Aktivitas A", 3, nil))
 	mock.ExpectBegin()
-	caxExpectStatusLockTx(mock, "FINISHED") // finished while the AI call ran
+	caxExpectStatusLockTx(mock, "DRAFT") // non-writable at lock time
 	mock.ExpectRollback()
 	rpxExpectIdemRecord(mock, "POST "+narrativePostPath, "rpx-narr-post-race")
 

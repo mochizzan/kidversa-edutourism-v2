@@ -157,6 +157,18 @@ state/QR read. `action_required` also skips the automatic start (it needs a
 human), but the modal's explicit **Retry** button may call start. A repeated
 click is safe.
 
+**Backend auto-resume (added 2026-11-26):** `StartBackground` also launches a
+resume loop (`wa_auto.go`): one attempt at boot, then every 15 s. It calls
+`waStart` ONLY when OpenWA still holds a linked WhatsApp number — a non-empty
+`phone` in the persisted session record (cleared on `logout`) — and the status
+is `created`, `disconnected` or `failed`. `ready`, an in-progress pairing and
+`action_required` are never touched, so no unsolicited QR is generated and a
+never-paired session stays untouched. An unreachable gateway or missing
+session is skipped without consuming the retry budget; a rejected `/start`
+backs off 15 s → 30 s → … → 5 min. When the resumed engine reaches `ready`, the
+existing `wa.changed` watcher publishes the transition, so the badge recovers
+with no modal and no operator action after a wa/api restart or redeploy.
+
 **Badge alignment (my call):** change `GET /api/wa/status` and the
 `wa.changed` watcher to derive `connected` from the session's `ready` status,
 not only from `GET /api/health/ready`. Gateway health and WhatsApp linkage are

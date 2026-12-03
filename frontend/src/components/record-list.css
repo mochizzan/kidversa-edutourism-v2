@@ -1,0 +1,209 @@
+/* Record cards: the responsive representation of a DataTable below the
+   880px container threshold. All values wrap in full; no hidden columns. */
+
+.kv-table--records,
+.kv-record-list-wrap {
+  width: 100%;
+}
+
+.kv-record-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--kv-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kv-record-card {
+  min-width: 0;
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-card);
+  background: var(--kv-canvas);
+}
+
+.kv-record-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--kv-space-2);
+  min-height: 44px;
+  padding: var(--kv-space-3);
+  border-bottom: 1px solid var(--kv-border);
+}
+
+/* The extra span owns the full 44px hit area without nesting a label in
+   antd Checkbox's own label element. */
+.kv-record-card__select {
+  display: inline-flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.kv-record-card__title {
+  min-width: 0;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.kv-record-card__facts {
+  margin: 0;
+  padding: var(--kv-space-2) var(--kv-space-3);
+}
+
+.kv-record-card__fact {
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr);
+  gap: var(--kv-space-2);
+  padding: var(--kv-space-1) 0;
+}
+
+.kv-record-card__fact dt {
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.kv-record-card__fact dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.kv-record-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kv-space-1);
+  min-height: 40px;
+  padding: var(--kv-space-2) var(--kv-space-3);
+  border-top: 1px solid var(--kv-border);
+}
+
+.kv-record-card__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+/* The card's 4-class prefix out-specifies row-actions.css (3 classes), so no
+   !important is needed. The facts selector also catches RowActions nested in
+   a cell render (BatchSendPanel's status column), not just the footer. */
+.kv-record-card .kv-record-card__actions .kv-row-action.ant-btn,
+.kv-record-card .kv-record-card__facts .kv-row-action.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+
+.kv-record-card--empty {
+  grid-column: 1 / -1;
+  padding: var(--kv-space-6) var(--kv-space-4);
+}
+
+.kv-record-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kv-space-2);
+  margin-bottom: var(--kv-space-3);
+}
+
+.kv-record-toolbar__select {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--kv-text-2);
+  font-size: 11px;
+}
+
+.kv-record-toolbar__sort {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--kv-space-1);
+}
+
+.kv-record-toolbar__sort-btn.ant-btn {
+  min-height: 40px;
+  font-size: 11px;
+}
+
+.kv-record-toolbar__sort-btn.ant-btn.is-sorted {
+  color: var(--kv-violet);
+}
+
+.kv-record-toolbar__arrow {
+  margin-left: var(--kv-space-1);
+  color: var(--kv-text-2);
+}
+
+/* ---------- card skeleton (same slots as a real card) ---------- */
+.kv-record-card--skeleton .kv-record-card__head,
+.kv-record-card--skeleton .kv-record-card__facts,
+.kv-record-card--skeleton .kv-record-card__actions {
+  pointer-events: none;
+}
+
+.kv-record-card--skeleton .kv-record-card__fact .kv-skel {
+  height: 10px;
+}
+
+.kv-skel--check {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--kv-radius-control);
+}
+
+.kv-skel--title {
+  width: 60%;
+  height: 14px;
+}
+
+.kv-skel--action {
+  width: 72px;
+  height: 20px;
+}
+
+@media (max-width: 768px) {
+  .kv-record-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Touch: 44px hit areas and visible text next to every icon-only row action.
+   The ::after rule reads the existing aria-label, so RowActions needs no
+   change and the label is present for assistive tech in every mode. */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-record-card .kv-record-card__actions .kv-row-action.ant-btn,
+  .kv-record-card .kv-record-card__facts .kv-row-action.ant-btn {
+    gap: var(--kv-space-2);
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 var(--kv-space-2);
+    border-radius: var(--kv-radius-control);
+    font-size: 12px;
+  }
+
+  .kv-record-card .kv-record-card__actions .kv-row-action.ant-btn[aria-label]::after,
+  .kv-record-card .kv-record-card__facts .kv-row-action.ant-btn[aria-label]::after {
+    content: attr(aria-label);
+    white-space: nowrap;
+  }
+
+  .kv-record-toolbar__sort-btn.ant-btn {
+    min-height: 44px;
+  }
+}

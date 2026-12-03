@@ -1,4 +1,4 @@
-/** `/reports` index (menu matrix target): pick a session → its reports matrix. */
+/** `/reports` index (menu matrix target): pick a session → `/reports/:sid/topics`. */
 import { useTranslation } from 'react-i18next'
 import SessionPickTable from '../sessions/SessionPickTable'
 
@@ -8,7 +8,7 @@ export default function ReportsIndexPage() {
     <SessionPickTable
       title={t('reports.title')}
       description={t('reports.indexTitle')}
-      to={(sessionId) => `/sessions/${sessionId}/reports/topics`}
+      to={(sessionId) => `/reports/${sessionId}/topics`}
     />
   )
 }

@@ -399,7 +399,7 @@ func TestSendConsentOutboxSurvivesRequestDeadline(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	out, err := s.sendConsentOne(ctx, 1, 2, 30, "OPENED", "idem-deadline")
+	out, err := s.sendConsentOne(ctx, 1, 2, 30, "idem-deadline")
 	require.NoError(t, err)
 	require.Equal(t, "SENT", out.Status)
 }

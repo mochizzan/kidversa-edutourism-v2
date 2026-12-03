@@ -495,11 +495,9 @@ func TestWirePinDashboardOverview(t *testing.T) {
 	app := newTestApp(t, s)
 	h := sessionAdminHeaders(t, s, mock)
 
-	mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)")).
-		WithArgs(int64(1), int64(1), int64(1), int64(1), int64(1), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"children", "open", "finished",
-			"report_links", "narratives", "pending"}).
-			AddRow(10, 2, 3, 4, 5, 1))
+	expectOverviewAggregates(mock, int64(1),
+		sqlmock.NewRows([]string{"children", "open", "finished", "reports", "pending"}).
+			AddRow(10, 2, 3, 9, 1))
 	mock.ExpectQuery(q("FROM sessions s WHERE s.school_id = ?")).
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date",

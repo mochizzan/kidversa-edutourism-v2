@@ -321,7 +321,7 @@ describe('WaStatusBadge detail popover', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('ADMIN badge is marked disabled and keeps its popover', async () => {
+  it('ADMIN badge is marked disabled, explained by sr-only text, and keeps its popover', async () => {
     server.use(http.get('/api/wa/status', () => ok({ connected: false })))
     renderApp(
       <>
@@ -334,9 +334,26 @@ describe('WaStatusBadge detail popover', () => {
     const badge = screen.getByRole('button', { name: CHECKING_NAME })
 
     expect(badge).toHaveAttribute('aria-disabled', 'true')
-    expect(badge).toHaveAttribute('title', 'Hanya superadmin yang dapat menghubungkan WhatsApp.')
+    expect(badge).not.toHaveAttribute('title')
+    expect(badge).toHaveTextContent('Hanya superadmin yang dapat menghubungkan WhatsApp.')
 
     const detail = await hoverOpen(badge)
     expect(within(detail).getByText('Terputus')).toBeInTheDocument()
+  })
+
+  it('exposes the ADMIN lock reason as an sr-only description, not only via title', async () => {
+    server.use(http.get('/api/wa/status', () => ok({ connected: false })))
+    renderApp(<WaStatusBadge />, { session: adminSession() })
+    const badge = screen.getByRole('button', { name: CHECKING_NAME })
+
+    const reason = badge.querySelector('.kv-sr-only')
+    expect(reason).not.toBeNull()
+    expect(reason).toHaveTextContent('Hanya superadmin yang dapat menghubungkan WhatsApp.')
+    expect(badge.getAttribute('aria-describedby')).toContain((reason as HTMLElement).id)
+    expect(badge).toHaveAccessibleDescription(
+      'Hanya superadmin yang dapat menghubungkan WhatsApp.',
+    )
+    // The accessible name stays the state; the reason is a description.
+    expect(badge).toHaveAccessibleName(CHECKING_NAME)
   })
 })

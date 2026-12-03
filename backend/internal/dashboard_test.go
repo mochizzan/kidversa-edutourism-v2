@@ -1,11 +1,31 @@
 package internal
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
 )
+
+// distinctReportCardsSQL is the EXPECTED per-school report-card count: one
+// card per (session, session_topic, child) triple that has a narrative OR an
+// active REPORT link. It is hardcoded here rather than imported from the
+// implementation so a change in counting semantics makes these tests go red.
+// %s is the school scope expression ("?" for overview, "t.id" for summary).
+const distinctReportCardsSQL = `(SELECT COUNT(*) FROM session_topics st JOIN session_members sm ON sm.session_id = st.session_id WHERE st.school_id = %s AND (EXISTS (SELECT 1 FROM narratives n WHERE n.session_id = st.session_id AND n.session_topic_id = st.id AND n.child_id = sm.child_id) OR EXISTS (SELECT 1 FROM public_links pl WHERE pl.session_id = st.session_id AND pl.session_topic_id = st.id AND pl.child_id = sm.child_id AND pl.kind = 'REPORT' AND pl.revoked_at IS NULL)))`
+
+// expectOverviewAggregatesQuery wires the overview's single aggregate query
+// with the DISTINCT report-card SQL pinned by distinctReportCardsSQL.
+func expectOverviewAggregatesQuery(mock sqlmock.Sqlmock, school int64) *sqlmock.ExpectedQuery {
+	return mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)") +
+		`[\s\S]*` + q(fmt.Sprintf(distinctReportCardsSQL, "?"))).
+		WithArgs(school, school, school, school, school)
+}
+
+func expectOverviewAggregates(mock sqlmock.Sqlmock, school int64, rows *sqlmock.Rows) {
+	expectOverviewAggregatesQuery(mock, school).WillReturnRows(rows)
+}
 
 // dashboardSAHeaders wires an SA caller WITHOUT X-School-ID (the dashboard
 // school override path).
@@ -15,19 +35,17 @@ func dashboardSAHeaders(t *testing.T, s *Server, mock sqlmock.Sqlmock) map[strin
 	return bearer(mintAccess(t, s, saUserRow()))
 }
 
-// TestDashboardOverviewAggregatesShape: the six COUNT aggregates land in the
-// contracts shape (reports_issued = REPORT links + narratives) and the
-// shared progress rows carry total/assessed/percent.
+// TestDashboardOverviewAggregatesShape: the five COUNT aggregates land in the
+// contracts shape (reports_issued = DISTINCT report cards) and the shared
+// progress rows carry total/assessed/percent.
 func TestDashboardOverviewAggregatesShape(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
 	h := sessionAdminHeaders(t, s, mock)
 
-	mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)")).
-		WithArgs(int64(1), int64(1), int64(1), int64(1), int64(1), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"children", "open", "finished",
-			"report_links", "narratives", "pending"}).
-			AddRow(10, 2, 3, 4, 5, 1))
+	expectOverviewAggregates(mock, int64(1),
+		sqlmock.NewRows([]string{"children", "open", "finished", "reports", "pending"}).
+			AddRow(10, 2, 3, 9, 1))
 	mock.ExpectQuery(q("FROM sessions s WHERE s.school_id = ?")).
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date",
@@ -40,7 +58,7 @@ func TestDashboardOverviewAggregatesShape(t *testing.T) {
 	require.Equal(t, float64(2), data["sessions_open"])
 	require.Equal(t, float64(3), data["sessions_finished"])
 	require.Equal(t, float64(9), data["reports_issued"],
-		"activity metric = 4 REPORT links + 5 narratives")
+		"distinct (session, topic, child) report cards")
 	require.Equal(t, float64(1), data["pending"])
 
 	progress := data["progress"].([]any)
@@ -174,11 +192,9 @@ func TestDashboardSASchoolOverrideValidatesActive(t *testing.T) {
 
 		mock.ExpectQuery(sqlSchoolActive()).WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
-		mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)")).
-			WithArgs(int64(7), int64(7), int64(7), int64(7), int64(7), int64(7)).
-			WillReturnRows(sqlmock.NewRows([]string{"children", "open", "finished",
-				"report_links", "narratives", "pending"}).
-				AddRow(1, 0, 0, 0, 0, 2))
+		expectOverviewAggregates(mock, int64(7),
+			sqlmock.NewRows([]string{"children", "open", "finished", "reports", "pending"}).
+				AddRow(1, 0, 0, 0, 2))
 		mock.ExpectQuery(q("FROM sessions s WHERE s.school_id = ?")).
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date",
@@ -217,16 +233,14 @@ func TestDashboardWithoutSelectedSchoolIsValidation(t *testing.T) {
 
 // expectSchoolSummary pins the school-summary SQL: every count is a
 // school-correlated subquery (children unpinned by is_active — ALL rows;
-// reports = narratives + REPORT links with NO revoked_at pin), rows ordered
-// id ASC.
+// reports = DISTINCT report cards via session topic × member with a
+// narrative / active REPORT link EXISTS), rows ordered id ASC.
 func expectSchoolSummary(mock sqlmock.Sqlmock, rows *sqlmock.Rows) {
 	mock.ExpectQuery(
 		q(`FROM children ch WHERE ch.school_id = t.id`) + `[\s\S]*` +
 			q(`FROM sessions so WHERE so.school_id = t.id AND so.status = 'OPENED'`) + `[\s\S]*` +
 			q(`FROM sessions sf WHERE sf.school_id = t.id AND sf.status = 'FINISHED'`) + `[\s\S]*` +
-			q(`(SELECT COUNT(*) FROM narratives n WHERE n.school_id = t.id)`) +
-			` \+ ` +
-			q(`(SELECT COUNT(*) FROM public_links pl WHERE pl.school_id = t.id AND pl.kind = 'REPORT')`) + `[\s\S]*` +
+			q(fmt.Sprintf(distinctReportCardsSQL, "t.id")) + `[\s\S]*` +
 			q(`FROM schools t`) + `[\s\S]*` + q(`ORDER BY t.id ASC`)).
 		WillReturnRows(rows)
 }
@@ -291,6 +305,51 @@ func TestDashboardSchoolSummarySAExactShapeAndOrder(t *testing.T) {
 		require.True(t, okSchools, "schools must serialize as an array, not null")
 		require.Empty(t, rows)
 	})
+}
+
+// TestDashboardReportsIssuedDistinctCards pins the user-reported metric:
+// 1 child × 1 topic = 1 card (even when both a narrative and an active REPORT
+// link exist), 1 child × 3 topics = 3 cards. Both endpoints must agree.
+func TestDashboardReportsIssuedDistinctCards(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cards int
+	}{
+		{"one child one topic is one card", 1},
+		{"one child three topics is three cards", 3},
+	} {
+		t.Run("overview: "+tc.name, func(t *testing.T) {
+			s, mock := newTestServer(t)
+			app := newTestApp(t, s)
+			h := sessionAdminHeaders(t, s, mock)
+
+			expectOverviewAggregates(mock, int64(1),
+				sqlmock.NewRows([]string{"children", "open", "finished", "reports", "pending"}).
+					AddRow(1, 0, 1, tc.cards, 0))
+			mock.ExpectQuery(q("FROM sessions s WHERE s.school_id = ?")).
+				WithArgs(int64(1)).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "date",
+					"members", "activities", "assessed"}))
+
+			res := doReq(t, app, "GET", "/api/dashboard/overview", "", h)
+			data := requireDataEnvelope(t, res).(map[string]any)
+			require.Equal(t, float64(tc.cards), data["reports_issued"])
+		})
+
+		t.Run("school-summary: "+tc.name, func(t *testing.T) {
+			s, mock := newTestServer(t)
+			app := newTestApp(t, s)
+			h := dashboardSAHeaders(t, s, mock)
+
+			expectSchoolSummary(mock, sqlmock.NewRows(summaryRowCols()).
+				AddRow(1, "TK Krida Nusantara", true, 1, 0, 1, tc.cards))
+
+			res := doReq(t, app, "GET", "/api/dashboard/school-summary", "", h)
+			data := requireDataEnvelope(t, res).(map[string]any)
+			row := data["schools"].([]any)[0].(map[string]any)
+			require.Equal(t, float64(tc.cards), row["reports_issued"])
+		})
+	}
 }
 
 // TestDashboardSchoolSummaryForbiddenRole: SA-only route — ADMIN and

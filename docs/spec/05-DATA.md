@@ -2,6 +2,13 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: **tanpa perubahan skema** — hanya restrukturisasi folder
+> prompt dan pemakaian ulang Tx replace-set misi yang sudah ada (F-18,
+> keputusan 76–86). Rincian:
+> `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
 
 > Penanda pembaruan: hasil audit 5 dimensi paralel (scope & acceptance,
@@ -356,6 +363,11 @@ school_id*, response JSON MEDIUMTEXT, created_at,
 - Stars 1↔BB, 2↔MB, 3↔BSH, 4↔BSB (i18n labels; report stays ID).
 - Prompts: `{{Var}}` via `strings.Replace` (no HTML-escaping);
   vars ChildName/ChildAge/SessionName/TopicName/SessionDate/Assessments.
+- Prompt folder restructure (2026-11-29, F-18 — NO schema change): narrative
+  files moved to `prompts/narrative/{system,user}.md`; new
+  `prompts/mission-selection/{system,user}.md` supplies the system instruction
+  and rendered variables (program/topic/child/stars/candidate ID+name list)
+  for `POST P/missions/suggest`. No new table/column and no migration.
 - WA text: `wa_report.md` / `wa_consent.md` + `PUBLIC_WEB_BASE_URL` +
   `/view/…?token=`.
 - Photos: capture canvas 9:16 JPEG (frame fused); upload kept as-is
@@ -451,6 +463,9 @@ school_id*, response JSON MEDIUMTEXT, created_at,
   consent first-wins (`UPDATE … WHERE status='PENDING'`) / mission
   replace-set / public regenerate (revoke old + insert new) / status
   transitions (`UPDATE … WHERE status=<expected>`): each one Tx.
+  `POST P/missions/suggest` (F-18) reuses the SAME mission replace-set Tx;
+  the Gemini call happens OUTSIDE it, so `AI_FAILED` writes nothing and
+  leaves the existing picks intact.
 - Assessment upsert / narrative upsert (success only): single-row atomic.
 - Copy-data (round 6): ONE Tx per execution — matched assessment upserts
   (fill-empty) + narrative inserts (only-if-empty) + mission replace

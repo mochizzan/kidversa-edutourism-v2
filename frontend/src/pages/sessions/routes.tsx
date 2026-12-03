@@ -1,9 +1,10 @@
 /**
  * Session routes: list, create, detail — the routes owned by the sessions
- * group. Gallery (`/sessions/:sid/gallery`) + reports (`/sessions/:sid/reports`
- * and `/reports`) moved to their own `../gallery|reports/routes.tsx`; assessment
- * and consent likewise own `../assessment|consent/routes.tsx` — every page
- * group owns its routes.tsx. `RequireRole` is the canonical guard.
+ * group. Gallery (`/sessions/:sid/gallery`) moved to `../gallery/routes.tsx`;
+ * reports moved to `../reports/routes.tsx` under `/reports/:sid/...` (the
+ * session picker stays at `/reports`). Assessment and consent likewise own
+ * `../assessment|consent/routes.tsx` — every page group owns its routes.tsx.
+ * `RequireRole` is the canonical guard.
  *
  * Guards: create/manage = SA|ADMIN (create page); list/detail = all roles —
  * the server scopes FAS to own groups and reduced foreign groups (02§2b),

@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	waTimeout     = 10 * time.Second // 05 §5 OpenWA statement budget
-	waPollTick    = 5 * time.Second  // 02 §2c wa.changed poll tick
-	waCallTimeout = 5 * time.Second  // one OpenWA API call (design §5)
+	waTimeout      = 10 * time.Second // 05 §5 OpenWA statement budget
+	waPollTick     = 5 * time.Second  // 02 §2c wa.changed poll tick
+	waCallTimeout  = 5 * time.Second  // one OpenWA API call (design §5)
+	waStartTimeout = 20 * time.Second // /start boots the engine; measured 5.4 s on a live gateway
 	// waSessionCacheTTL keeps the configured name → id resolution cheap while
 	// still noticing a recreated session within a few minutes.
 	waSessionCacheTTL = 5 * time.Minute
@@ -40,7 +41,15 @@ type waSession struct {
 // budget, returning the status code and a bounded body. Transport errors are
 // never echoed to the browser (they can name the internal OpenWA URL).
 func (s *Server) waDo(ctx context.Context, method, path string) (int, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, waCallTimeout)
+	return s.waDoWithTimeout(ctx, waCallTimeout, method, path)
+}
+
+// waDoWithTimeout is waDo with an explicit per-call budget. /start boots the
+// OpenWA engine and regularly takes longer than 5 s; using the shared budget
+// there turns a successful 201 into a client-side timeout (and a false failure
+// in the auto-connect loop).
+func (s *Server) waDoWithTimeout(ctx context.Context, timeout time.Duration, method, path string) (int, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, s.cfg.OpenwaBaseURL+path, nil)
 	if err != nil {
@@ -154,7 +163,7 @@ func (s *Server) waQR(ctx context.Context, id string) (string, error) {
 // waStart posts POST /api/sessions/{id}/start; 400 ("already started") is
 // treated as success so repeated clicks stay harmless.
 func (s *Server) waStart(ctx context.Context, id string) error {
-	code, _, err := s.waDo(ctx, http.MethodPost, "/api/sessions/"+url.PathEscape(id)+"/start")
+	code, _, err := s.waDoWithTimeout(ctx, waStartTimeout, http.MethodPost, "/api/sessions/"+url.PathEscape(id)+"/start")
 	if err != nil {
 		return err
 	}
@@ -355,14 +364,14 @@ func (s *Server) handleWaSession(c fiber.Ctx) error {
 // with an ephemeral response (no stored mutation), so the client's automatic
 // X-Idempotency-Key is ignored.
 //
-// The outer deadline covers the worst-case call count (5: load, start,
+// The outer deadline covers the worst case (load, the slower /start budget,
 // re-read, QR) so a slow upstream cannot masquerade as "unreachable".
 func (s *Server) handleWaSessionStart(c fiber.Ctx) error {
 	var req waStartRequest
 	if !bindBody(c, &req) {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*waCallTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), waStartTimeout+4*waCallTimeout)
 	defer cancel()
 	id, sess, err := s.waLoadSession(ctx)
 	if err != nil {

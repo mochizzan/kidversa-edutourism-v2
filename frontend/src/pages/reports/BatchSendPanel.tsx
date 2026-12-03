@@ -1,5 +1,5 @@
 /**
- * Session reports matrix + batch WA send (F-12 / FL-13).
+ * Session reports matrix + batch actions (F-12 / FL-13).
  *
  * Matrix: `GET /api/sessions/:sid/reports` (full array — the ops matrix is
  * not paged), refetched on every event that can change a cell
@@ -9,23 +9,49 @@
  * `useSessionDetail` powers the Select — choosing a group narrows the matrix
  * to that group's members (`child_id` membership).
  *
- * Batch: pick rows → client chunks ≤10 per request → sequential `POST
+ * Toolbar: one Actions menu holds every batch operation — Send, AI (narrative
+ * / mission picks), and Revoke Link (gallery / report). Re-sending a failure
+ * means re-selecting its row and choosing Send again: there is no retry button.
+ *
+ * Send: pick rows → client chunks ≤10 per request → sequential `POST
  * /api/sessions/:sid/batch-send` (server jitters 3–10 s between sends); each
  * response merges per-item `{session_topic_id, child_id, status, code?}` into
- * the results list (SENT/FAILED + translated code). Retry re-sends only the
- * FAILED rows; an item set that never got a per-item response (whole-chunk
- * envelope failure / crash) replays under its ORIGINAL idempotency key (06§3
- * same-key replay — the key is held per item set, sessionStorage-persisted
- * for crash survival), while never-posted item sets mint fresh keys.
+ * the results list (SENT/FAILED + translated code). An item set that never got
+ * a per-item response (whole-chunk envelope failure / crash) replays under its
+ * ORIGINAL idempotency key (06§3 same-key replay — the key is held per item
+ * set, sessionStorage-persisted for crash survival), while never-posted item
+ * sets mint fresh keys.
+ *
+ * AI: batch operations over all selected rows; the server owns rate limiting.
+ * Revoke: parallel per-token POSTs to the existing internal revoke endpoint,
+ * enabled only when EVERY selected row carries that link kind.
+ *
  * WA_FAILED rows expose the copy-URL fallback straight from the matrix.
  * REPORT_INCOMPLETE arrives per item and never blocks the other items.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, App as AntApp, Button, Card, Flex, Select, Space, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { CopyOutlined, FileTextOutlined, SendOutlined } from '@ant-design/icons'
+import {
+  CopyOutlined,
+  EditOutlined,
+  FileTextOutlined,
+  LinkOutlined,
+  RobotOutlined,
+  SendOutlined,
+  StopOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import ActionsMenu, { type ActionsMenuItem } from '../../components/ActionsMenu/ActionsMenu'
+import {
+  batchGenerateNarrative,
+  batchRevokeLinks,
+  batchSuggestMissions,
+  tokenFromUrl,
+  type BatchActionItemResult,
+} from '../../lib/batch-actions'
 import { api, errorCode } from '../../lib/api'
 import { useFeedback } from '../../lib/feedback'
 import { useEventRefetch } from '../../lib/list'
@@ -35,12 +61,18 @@ import { RowAction, RowActions } from '../../components/RowActions'
 import StatusPill from '../../components/StatusPill'
 import { useSessionDetail } from '../sessions/shared'
 import { copyText, type ReportsRow } from '../../lib/session-contracts'
+import './reports-panels-touch.css'
 
 const CHUNK_SIZE = 10
 
+type ItemStatus = 'SENT' | 'FAILED' | 'GENERATED' | 'SUGGESTED' | 'REVOKED'
+type ActionKind = 'send' | 'ai' | 'revoke'
+
 interface ItemResult {
-  status: 'SENT' | 'FAILED'
+  status: ItemStatus
   code?: string
+  /** Keeps the send-only summary banner honest after AI / revoke results. */
+  kind?: ActionKind
 }
 
 interface BatchItem {
@@ -139,6 +171,9 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
     stid === undefined ? (rows ?? []) : (rows ?? []).filter((row) => row.session_topic_id === stid)
   /** The matrix rows the panel operates on: topic + group filter + raw matrix. */
   const displayedRows = memberIds ? topicRows.filter((row) => memberIds.has(row.child_id)) : topicRows
+  // Actions follow the FULL selection, not just rows visible under the group
+  // filter — the toolbar count and the acted-on set must agree.
+  const selectedRows = (rows ?? []).filter((row) => selectedKeys.includes(rowKey(row)))
 
   const sendItems = async (items: BatchItem[]) => {
     setBusy(true)
@@ -179,20 +214,22 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
           setResults((current) => {
             const next = { ...current }
             for (const item of response.items) {
-              next[resultKey(item)] = { status: item.status, code: item.code }
+              next[resultKey(item)] = { status: item.status, code: item.code, kind: 'send' }
             }
             return next
           })
         } catch (failure: unknown) {
           // Whole-chunk envelope failure (RATE_LIMITED / INTERNAL / …): mark the
           // chunk items FAILED and stop — later chunks would fail the same way.
-          // The set's key STAYS stored: "Ulangi yang gagal" replays it under the
-          // same key (no per-item response was received for these items).
+          // The set's key STAYS stored: re-selecting these rows and sending
+          // again replays it under the same key (no per-item response arrived).
           const code = errorCode(failure)
           failed += chunk.length
           setResults((current) => {
             const next = { ...current }
-            for (const item of chunk) next[resultKey(item)] = { status: 'FAILED', code }
+            for (const item of chunk) {
+              next[resultKey(item)] = { status: 'FAILED', code, kind: 'send' }
+            }
             return next
           })
           setChunkError(failure)
@@ -210,17 +247,191 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
     }
   }
 
-  const selectedRows = displayedRows.filter((row) => selectedKeys.includes(rowKey(row)))
-  const failedRows = displayedRows.filter((row) => results[rowKey(row)]?.status === 'FAILED')
+  /** AI batch actions process every selected row; the server owns throttling. */
+  const runAiAction = async (mode: 'narrative' | 'mission') => {
+    const items: BatchItem[] = selectedRows.map((row) => ({
+      child_id: row.child_id,
+      session_topic_id: row.session_topic_id,
+    }))
+    if (items.length === 0) return
+    const successStatus: ItemStatus = mode === 'narrative' ? 'GENERATED' : 'SUGGESTED'
+    setBusy(true)
+    setChunkError(null)
+    let done = 0
+    let failed = 0
+    try {
+      const returned: BatchActionItemResult[] =
+        mode === 'narrative'
+          ? await batchGenerateNarrative(sid, items)
+          : await batchSuggestMissions(sid, items)
+      const byKey = new Map(returned.map((item) => [resultKey(item), item]))
+      done = items.filter((item) => byKey.get(resultKey(item))?.status === successStatus).length
+      failed = items.length - done
+      setResults((current) => {
+        const next = { ...current }
+        for (const item of items) {
+          const response = byKey.get(resultKey(item))
+          const ok = response?.status === successStatus
+          next[resultKey(item)] = {
+            status: ok ? successStatus : 'FAILED',
+            code: ok ? undefined : (response?.code ?? 'INTERNAL'),
+            kind: 'ai',
+          }
+        }
+        return next
+      })
+    } catch (failure: unknown) {
+      const code = errorCode(failure)
+      failed = items.length
+      setResults((current) => {
+        const next = { ...current }
+        for (const item of items) {
+          next[resultKey(item)] = { status: 'FAILED', code, kind: 'ai' }
+        }
+        return next
+      })
+      setChunkError(failure)
+    } finally {
+      setBusy(false)
+      feedback.heavy(t('reports.actionsAi'), t('reports.batchAiDone', { done, failed }))
+    }
+  }
+
+  /** Parallel revoke of one link kind; gating guarantees every row has it. */
+  const revokeLinks = async (field: 'report_url' | 'gallery_url') => {
+    const targets = selectedRows.flatMap((row) => {
+      const token = tokenFromUrl(row[field] ?? '')
+      return token === null ? [] : [{ key: rowKey(row), token }]
+    })
+    setBusy(true)
+    setChunkError(null)
+    let done = 0
+    let failed = 0
+    try {
+      const settled = await batchRevokeLinks(targets)
+      const byKey = new Map(settled.map((item) => [item.key, item]))
+      done = targets.filter((target) => byKey.get(target.key)?.ok === true).length
+      failed = selectedRows.length - done
+      setResults((current) => {
+        const next = { ...current }
+        for (const row of selectedRows) {
+          const key = rowKey(row)
+          const response = byKey.get(key)
+          const ok = response?.ok === true
+          next[key] = {
+            status: ok ? 'REVOKED' : 'FAILED',
+            code: ok ? undefined : (response?.code ?? 'INTERNAL'),
+            kind: 'revoke',
+          }
+        }
+        return next
+      })
+    } catch (failure: unknown) {
+      const code = errorCode(failure)
+      failed = selectedRows.length
+      setResults((current) => {
+        const next = { ...current }
+        for (const row of selectedRows) {
+          next[rowKey(row)] = { status: 'FAILED', code, kind: 'revoke' }
+        }
+        return next
+      })
+      setChunkError(failure)
+    } finally {
+      setBusy(false)
+      // The revoke signal is emitted by the server; refetch once afterwards.
+      await load()
+      feedback.heavy(
+        t('reports.actionsRevokeLink'),
+        t('reports.batchRevokeDone', { done, failed }),
+      )
+    }
+  }
+
   const resultRows = displayedRows.filter((row) => results[rowKey(row)] !== undefined)
-  const sentCount = resultRows.filter((row) => results[rowKey(row)].status === 'SENT').length
-  const failedCount = resultRows.length - sentCount
+  /** The send summary still describes sends only, not AI / revoke rows. */
+  const sendResultRows = resultRows.filter((row) => {
+    const kind = results[rowKey(row)].kind
+    return kind === undefined || kind === 'send'
+  })
+  const sentCount = sendResultRows.filter((row) => results[rowKey(row)].status === 'SENT').length
+  const failedCount = sendResultRows.filter((row) => results[rowKey(row)].status === 'FAILED').length
 
   const copyUrl = (url: string) => {
     void copyText(url).then((ok) =>
       ok ? message.success(tc('actions.copied')) : message.error(tc('errors.INTERNAL')),
     )
   }
+
+  const noSelectionReason = t('reports.actionsDisabledNoSelection')
+  // Gate on usable tokens, not just a non-empty URL: a malformed link must
+  // disable the action instead of failing silently after the click.
+  const reportGate =
+    selectedRows.length > 0 && selectedRows.every((row) => tokenFromUrl(row.report_url ?? '') !== null)
+  const galleryGate =
+    selectedRows.length > 0 && selectedRows.every((row) => tokenFromUrl(row.gallery_url ?? '') !== null)
+  const actions: ActionsMenuItem[] = [
+    {
+      key: 'send',
+      label: t('reports.actionsSend'),
+      icon: <SendOutlined />,
+      disabled: selectedRows.length === 0,
+      disabledReason: noSelectionReason,
+      onClick: () =>
+        void sendItems(
+          selectedRows.map((row) => ({
+            child_id: row.child_id,
+            session_topic_id: row.session_topic_id,
+          })),
+        ),
+    },
+    {
+      key: 'ai',
+      label: t('reports.actionsAi'),
+      icon: <RobotOutlined />,
+      children: [
+        {
+          key: 'ai-narrative',
+          label: t('reports.actionsAiNarrative'),
+          icon: <EditOutlined />,
+          disabled: selectedRows.length === 0,
+          disabledReason: noSelectionReason,
+          onClick: () => void runAiAction('narrative'),
+        },
+        {
+          key: 'ai-mission',
+          label: t('reports.actionsAiMission'),
+          icon: <ThunderboltOutlined />,
+          disabled: selectedRows.length === 0,
+          disabledReason: noSelectionReason,
+          onClick: () => void runAiAction('mission'),
+        },
+      ],
+    },
+    {
+      key: 'revoke',
+      label: t('reports.actionsRevokeLink'),
+      icon: <LinkOutlined />,
+      children: [
+        {
+          key: 'revoke-gallery',
+          label: t('reports.actionsRevokeGallery'),
+          icon: <StopOutlined />,
+          disabled: !galleryGate,
+          disabledReason: t('reports.actionsDisabledNoGalleryLink'),
+          onClick: () => void revokeLinks('gallery_url'),
+        },
+        {
+          key: 'revoke-report',
+          label: t('reports.actionsRevokeReport'),
+          icon: <StopOutlined />,
+          disabled: !reportGate,
+          disabledReason: t('reports.actionsDisabledNoReportLink'),
+          onClick: () => void revokeLinks('report_url'),
+        },
+      ],
+    },
+  ]
 
   const topicColumn: ColumnsType<ReportsRow>[number] = {
     title: t('reports.colTopic'),
@@ -278,7 +489,7 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
             icon={<FileTextOutlined />}
             onClick={() =>
               navigate(
-                `/sessions/${sid}/reports/topics/${row.session_topic_id}/children/${row.child_id}`,
+                `/reports/${sid}/topics/${row.session_topic_id}/children/${row.child_id}`,
               )
             }
           />
@@ -286,6 +497,15 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
       ),
     },
   ]
+
+  const statusLabels: Record<ItemStatus, string> = {
+    SENT: t('reports.sent'),
+    GENERATED: t('reports.statusGenerated'),
+    SUGGESTED: t('reports.statusSuggested'),
+    REVOKED: t('reports.statusRevoked'),
+    FAILED: t('reports.statusFailed'),
+  }
+  const positiveStatuses: ItemStatus[] = ['SENT', 'GENERATED', 'SUGGESTED', 'REVOKED']
 
   const resultColumns: ColumnsType<ReportsRow> = [
     { title: t('reports.colChild'), dataIndex: 'child_name' },
@@ -297,28 +517,36 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
       render: (_, row) => {
         const result = results[rowKey(row)]
         if (!result) return null
-        if (result.status === 'SENT') {
-          return <StatusPill tone="positive">{t('reports.sent')}</StatusPill>
-        }
         return (
           <Space size={4} wrap>
-            <StatusPill tone="attention">{tc(`errors.${result.code ?? 'WA_FAILED'}`)}</StatusPill>
-            <RowActions>
-              {row.report_url ? (
-                <RowAction
-                  label={t('reports.copyReportUrl')}
-                  icon={<CopyOutlined />}
-                  onClick={() => copyUrl(row.report_url ?? '')}
-                />
-              ) : null}
-              {row.gallery_url ? (
-                <RowAction
-                  label={t('reports.copyGalleryUrl')}
-                  icon={<CopyOutlined />}
-                  onClick={() => copyUrl(row.gallery_url ?? '')}
-                />
-              ) : null}
-            </RowActions>
+            <StatusPill
+              tone={positiveStatuses.includes(result.status) ? 'positive' : 'attention'}
+            >
+              {statusLabels[result.status]}
+            </StatusPill>
+            {result.status === 'FAILED' || result.code ? (
+              <Typography.Text type="secondary">
+                {tc(`errors.${result.code ?? 'WA_FAILED'}`)}
+              </Typography.Text>
+            ) : null}
+            {result.status === 'FAILED' ? (
+              <RowActions>
+                {row.report_url ? (
+                  <RowAction
+                    label={t('reports.copyReportUrl')}
+                    icon={<CopyOutlined />}
+                    onClick={() => copyUrl(row.report_url ?? '')}
+                  />
+                ) : null}
+                {row.gallery_url ? (
+                  <RowAction
+                    label={t('reports.copyGalleryUrl')}
+                    icon={<CopyOutlined />}
+                    onClick={() => copyUrl(row.gallery_url ?? '')}
+                  />
+                ) : null}
+              </RowActions>
+            ) : null}
           </Space>
         )
       },
@@ -337,36 +565,33 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
   }
 
   return (
-    <Card style={{ marginBottom: 16 }}>
-      <Flex justify="space-between" align="flex-start" gap="middle" wrap style={{ marginBottom: 8 }}>
+    <Card className="kv-report-panel kv-batch-send" style={{ marginBottom: 16 }}>
+      <Flex
+        className="kv-report-panel__head"
+        justify="space-between"
+        align="flex-start"
+        gap="middle"
+        wrap
+        style={{ marginBottom: 8 }}
+      >
         <div>
           <Typography.Title level={2} className="kv-card-title">
             {t('reports.batchTitle')}
           </Typography.Title>
           <Typography.Text type="secondary">{t('reports.batchHint')}</Typography.Text>
         </div>
-        <Space wrap>
+        <Space className="kv-batch-send__toolbar" wrap>
           <Typography.Text type="secondary">
             {selectedKeys.length > 0
               ? t('reports.batchSelected', { count: selectedKeys.length })
               : t('reports.batchEmpty')}
           </Typography.Text>
-          <Button
-            type="primary"
-            icon={<SendOutlined />}
-            loading={busy}
-            disabled={selectedKeys.length === 0}
-            onClick={() => void sendItems(selectedRows)}
-          >
-            {busy ? t('reports.batchSending') : t('reports.batchSend')}
-          </Button>
-          <Button
-            loading={busy}
-            disabled={failedRows.length === 0}
-            onClick={() => void sendItems(failedRows)}
-          >
-            {t('reports.batchRetry')}
-          </Button>
+          <ActionsMenu label={t('reports.actions')} items={actions} loading={busy} />
+          {busy ? (
+            <Typography.Text type="secondary">
+              {t('reports.actionsProcessing', { count: selectedRows.length })}
+            </Typography.Text>
+          ) : null}
           <Select
             placeholder={t('reports.groupFilter')}
             aria-label={t('reports.groupFilter')}
@@ -411,13 +636,15 @@ export default function BatchSendPanel({ sid, stid }: { sid: string; stid?: numb
 
       {resultRows.length > 0 ? (
         <>
-          <Alert
-            style={{ marginTop: 12 }}
-            type={failedCount > 0 ? 'warning' : 'success'}
-            showIcon
-            message={t('reports.batchDone', { sent: sentCount, failed: failedCount })}
-          />
-          <div style={{ marginTop: 8 }}>
+          {sentCount + failedCount > 0 ? (
+            <Alert
+              style={{ marginTop: 12 }}
+              type={failedCount > 0 ? 'warning' : 'success'}
+              showIcon
+              message={t('reports.batchDone', { sent: sentCount, failed: failedCount })}
+            />
+          ) : null}
+          <div className="kv-batch-send__result" style={{ marginTop: 8 }}>
             <DataTable<ReportsRow>
               rowKey={rowKey}
               columns={resultColumns}

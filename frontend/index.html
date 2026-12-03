@@ -1,9 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // The app's default locale is Indonesian. Honour a persisted choice at
+      // first paint; AppLayout keeps html[lang] in sync on later changes.
+      try {
+        var savedLang = localStorage.getItem('kv-lang')
+        if (savedLang === 'en' || savedLang === 'id') {
+          document.documentElement.lang = savedLang
+        }
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Report card typography. Fallback stacks in report.css keep the A4 sheet
+         intact when these cannot be fetched (e.g. offline / print preview). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <title>Kidversa</title>
   </head>
   <body>

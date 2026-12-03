@@ -3,7 +3,8 @@
  * groups + group member add), active-facilitator owner picker, and the
  * consent status tag (never colour alone — label always rendered).
  */
-import { Select, Typography } from 'antd'
+import { useMemo, type ReactNode, type Ref } from 'react'
+import { Select, Typography, type RefSelectProps } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../lib/auth'
 import { useListLoader } from '../../lib/list'
@@ -22,8 +23,23 @@ export interface ChildPickerProps {
   /** Children already chosen in another group / already members — disabled with reason. */
   excludeIds?: number[]
   disabled?: boolean
+  /** DOM id forwarded to the combobox input, so a visible <label htmlFor> names it. */
+  id?: string
   /** Accessible name when the picker has no visible <label>. */
   ariaLabel?: string
+  /** Helper-text id announced with the combobox. */
+  ariaDescribedBy?: string
+  ariaInvalid?: boolean
+  /** At least one selection is needed to submit the surrounding form. */
+  required?: boolean
+  /**
+   * Custom option row. The option's string label still drives search, so the
+   * visible row can carry the school, age and a blocked reason without
+   * breaking type-ahead.
+   */
+  renderOption?: (child: ChildRow, state: { disabled: boolean }) => ReactNode
+  /** Ref to focus the combobox when a dialog opens. */
+  selectRef?: Ref<RefSelectProps>
 }
 
 export function ChildPicker({
@@ -32,16 +48,29 @@ export function ChildPicker({
   onChange,
   excludeIds = [],
   disabled = false,
+  id,
   ariaLabel,
+  ariaDescribedBy,
+  ariaInvalid = false,
+  required = false,
+  renderOption,
+  selectRef,
 }: ChildPickerProps) {
   const { t } = useTranslation('session')
   const excluded = new Set(excludeIds)
+  // The custom row is looked up by value; a Map keeps that O(1) while typing.
+  const byId = useMemo(() => new Map(rows.map((child) => [child.id, child])), [rows])
   return (
     <Select
+      ref={selectRef}
+      id={id}
       mode="multiple"
       allowClear
       showSearch
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
+      aria-invalid={ariaInvalid || undefined}
+      aria-required={required || undefined}
       filterOption={(input, option) =>
         String(option?.label ?? '')
           .toLowerCase()
@@ -52,6 +81,19 @@ export function ChildPicker({
       disabled={disabled}
       placeholder={t('form.childrenPlaceholder')}
       maxTagCount="responsive"
+      listHeight={renderOption ? 264 : undefined}
+      listItemHeight={renderOption ? 44 : undefined}
+      classNames={renderOption ? { popup: { root: 'kv-child-picker-dropdown' } } : undefined}
+      optionRender={
+        renderOption
+          ? (option) => {
+              const child = byId.get(Number(option.data.value))
+              return child
+                ? renderOption(child, { disabled: Boolean(option.data.disabled) })
+                : option.label
+            }
+          : undefined
+      }
       options={rows.map((child) => ({
         value: child.id,
         label: `${child.name} · ${child.school}`,

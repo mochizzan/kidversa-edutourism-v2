@@ -2,6 +2,15 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: fitur baru **F-18** (keputusan 76–86) — aksi di halaman
+> rapor per-anak-per-topik meminta Gemini memilih ≤4 misi dari bank misi
+> program saat ini ∩ misi yang terhubung ke topik induk session topic;
+> auto-save via replace-set Tx yang sama dengan `PUT P/missions`, ditampilkan
+> dalam modal dengan nama + persentase probabilitas dan tetap bisa diedit.
+> Rincian: `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
 
 > Penanda pembaruan: hasil audit 5 dimensi paralel (scope & acceptance,
@@ -79,6 +88,27 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   8-char code, store `code_hash=SHA256(code)` + `code_plain` (for relay)
   + `expires_at` 15 min, single-use, purge on use/expiry (hourly job +
   on-access sweep). SMTP send attempted.
+  Reset-mail copy (pembaruan 2026-12-02, menggantikan copy 2026-12-01):
+  `multipart/alternative` UTF-8 — bagian `text/plain` dan `text/html`
+  berisi informasi yang setara; Subject tetap `Kode atur ulang kata
+  sandi akun Kidversa`. Kode 8 karakter SELALU disertakan di kedua
+  bagian. Urutan: salam `Yth. <nama>,` → alasan + identitas Kidversa →
+  waktu permintaan (UTC, dari clock yang sama dengan `expires_at`) +
+  asal situs (host `PUBLIC_WEB_BASE_URL`) → `Kode verifikasi Anda:` →
+  blok kode → cara pakai, masa berlaku `%d menit`, sekali pakai → panel
+  `Keamanan` (jangan bagikan; staf Kidversa tidak akan pernah meminta,
+  termasuk lewat telepon/pesan) → abaikan jika bukan Anda, kata sandi
+  tidak berubah → penutup otomatis + jalur bantuan (kunjungi asal situs
+  dan hubungi administrator sekolah) + tanda tangan `Tim Kidversa`.
+  HTML: tata letak tabel hairline, CSS inline, tanpa gambar/font
+  eksternal/JavaScript, `lang="id"`, teks ≥13px dengan kontras AA,
+  satu aksen `#E22F80`, seluruh nilai di-escape. Header
+  `Content-Type: multipart/alternative; boundary="kv-reset-<hex24>"`
+  dengan boundary acak per pengiriman. Renderer di
+  `backend/internal/mail.go` (`resetMailSubject`, `resetMail`,
+  `resetMailBodyText`, `resetMailBodyHTML`, `resetMailMessage`,
+  `mailName`, `mailWhen`, `mailOrigin`) dipin oleh
+  `TestInxRedesignedResetMail` + `TestInxSendResetMail`.
 - Reset dashboard: `GET /api/reset-tokens` lists unexpired rows for
   SA (all) / ADMIN (own school) as `{id, code_masked, expires_at,
   seconds_left, revoked, mail_failed, user:{id,name,email}}`
@@ -90,7 +120,14 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   PURGES it — single-shot self-destruct (audit-logged; decision 51;
   subsequent reveal → 200 `VALIDATION`, masked only);
   `POST /api/reset-tokens/:id/revoke` voids it. Reset:
-  `POST /api/auth/reset {email,code,new_password}` → constant-time hash
+  Wizard (pembaruan 2026-12-02): the public flow is one screen at
+  `/forgot` (`/reset` is an alias) — email → code → new password.
+  `POST /api/auth/reset/verify {email,code}` → 200 `{data:{verified:true}}`
+  runs the SAME candidate lookup, constant-time compare and expired/used/
+  revoked checks as the final reset, but is read-only (no row consumed),
+  so the password step only opens after a server decision. The email is
+  carried in component state and never re-entered.
+  Reset: `POST /api/auth/reset {email,code,new_password}` → constant-time hash
   compare → bcrypt new → revoke ALL user refresh rows → clear
   `code_plain`, set `used_at`.
 - [SA] School switcher: `POST /api/auth/switch-school {school_id}`
@@ -268,9 +305,11 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   Idempotency-Key, link `/view/consent?token=` — NOTE: session-scoped,
   NOT under per-topic prefix `P`, because consent is per child+session). Membership gate
   (round 5): child must be a member of the session (`session_members`
-  row); non-member → 200 `NOT_FOUND`. Allowed only when session status is
-  DRAFT or OPENED (Finished → 200 `SESSION_LOCKED`; consent links exist
-  from Draft so parents can approve before activities start). FAS sees
+  row); non-member → 200 `NOT_FOUND`. Allowed in every session status
+  (DRAFT, OPENED, FINISHED — consent links exist from Draft so parents can
+  approve before activities start, and sending stays available after close).
+  An already-decided link answers 200 `{token, decision, resent:false}` with
+  no WhatsApp re-send in any status. FAS sees
   the full read-only consent item (incl. `consent_url` while PENDING —
   one wire shape for all roles per 04 FL-11) and cannot SEND (resend
   hidden, decision 12). Default = locked.
@@ -315,8 +354,9 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 - Per child per topic: `POST P/narrative` (Idempotency-Key; P =
   `/api/sessions/:sid/topics/:stid/children/:cid`) sends
   (name, age, session, topic, date, activities+stars+notes) rendered
-  into `prompts/user.md` (strings.Replace) with `prompts/system.md`
-  pasted VERBATIM as the system instruction (system.md carries no
+  into `prompts/narrative/user.md` (strings.Replace) with
+  `prompts/narrative/system.md` (pembaruan 2026-11-29 — file dipindah ke
+  subfolder) pasted VERBATIM as the system instruction (system.md carries no
   placeholders — decision 63) to
   `POST https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`
   body `{contents:[{parts:[{text: rendered_prompt}]}]}` + headers
@@ -330,6 +370,10 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 - Empty assessment set → 200 `NOTHING_TO_NARRATE`. Failure →
   200 `AI_FAILED` (old kept) + Retry. Report works without narrative
   (section shows "—").
+- Status gate (decision 75): generate and manual PATCH are writable in
+  OPENED and FINISHED; DRAFT → 200 `SESSION_LOCKED`. The in-Tx
+  `FOR UPDATE` status re-read enforces the same set. Assessment PUT
+  remains OPENED-only.
 
 ## F-12 Report (Rapor) [FAS own-groups; ADMIN all-school; SA active-school]
 
@@ -347,7 +391,8 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   gating = client-side readiness UI driven by `GET P/readiness` (lists
   unstarred activities) — the compose screen itself makes no gated
   server call.
-- Compose: `ReportView` preview (plain CSS), mission picker (≤4, Tx),
+- Compose: `ReportView` preview (plain CSS), mission picker (≤4, Tx;
+  OPENED and FINISHED, DRAFT → 200 `SESSION_LOCKED`, decision 75),
   narrative (F-11), candidate indicator, derived badges, attestation:
   LIVE owner name (user decision 2026-10-08 option A — consistent with
   LIVE report: shows the CURRENT group owner's name when the link is
@@ -374,8 +419,9 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 - WA single (`POST P/send-report {to}`) and batch
   (`POST /api/sessions/:sid/batch-send {items[]}`, max 10 per request, client chunks;
   Idempotency-Key; jitter 3–10 s between sends): allowed on OPENED and
-  FINISHED sessions (report delivery outlives assessment freeze; data is
-  read-only snapshot). Session DELETED mid-batch → remaining items 200
+  FINISHED sessions (report delivery outlives the assessment freeze;
+  assessments are a read-only snapshot while narrative/mission report
+  content stays LIVE — decisions 10 and 75). Session DELETED mid-batch → remaining items 200
   `NOT_FOUND` per item. Backend renders
   `wa_report.md` + 2 URLs → OpenWA `send-text` → per-item
   `{status:SENT|FAILED, message_id?, code?}` + `wa_outbox` row.
@@ -391,7 +437,9 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 - **Margins**: 10mm all sides (top, bottom, left, right).
 - **Content area**: 190mm × 277mm (A4 minus margins).
 - **Scaling**: Content scales to fit ONE A4 page. No multi-page for MVP.
-- **Overflow**: If content exceeds one page, show overflow notice (no auto-paginate).
+- **Overflow**: If content exceeds one page, scale to fit and show an overflow
+  notice in the PREVIEW CHROME only — outside `#report-a4` (no auto-paginate).
+  The exported document contains the report card and nothing else.
 - **Export formats**: PNG (via `toPng`) and PDF (via `jsPDF` with `format:'a4'`).
 - **PDF settings**: `new jsPDF({orientation:'p',unit:'mm',format:'a4'})` — portrait, mm units, A4.
 - **PNG settings**: `toPng(node,{cacheBust:true})` — full node capture, cache-bust enabled.
@@ -403,21 +451,20 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 
 - SA: switcher + school list + `GET /api/dashboard/school-summary`
   (SA-only; per-school counts: children, sessions open/finished,
-  reports issued = ALL kind=REPORT public links incl. revoked +
-  narratives — NO cross-school mixed aggregate; keputusan user
-  2026-10-11) + per-school overview/analytics when active. The SA
+  reports issued = DISTINCT report cards — one per
+  (session, topic, child) with a narrative or active REPORT link —
+  NO cross-school mixed aggregate; keputusan user 2026-10-11,
+  metric unified 2026-12-02) + per-school overview/analytics when active. The SA
   dashboard shows a per-school summary table (one row per school:
   school_name, active, children, sessions open/finished, reports issued;
   no Country/City columns — rename decision 8) fed
   by that endpoint; it refetches on the existing `stats.changed` signal
   (no new SSE event). ADMIN: own-school. FAS: own sessions +
   profile. School from `X-School-ID` (SA `?school=` override).
-- Overview: children, sessions open/finished, reports issued (= count of
-  ACTIVE REPORT-kind public links — `revoked_at IS NULL` — + count of
-  narratives; activity metric — one
-  child+topic may count twice, drafted + shared; INTENTIONAL SPLIT vs
-  the SA school-summary below, which counts ALL kind=REPORT links — see
-  02§2b), assessment
+- Overview: children, sessions open/finished, reports issued (= DISTINCT
+  report cards — one per (session, topic, child) with a narrative or an
+  ACTIVE REPORT link `revoked_at IS NULL`; drafted + shared counts ONCE;
+  SAME definition as the SA school-summary below — see 02§2b), assessment
   progress/session, pending approvals. Analytics: totals per period (7d/30d/all), star
   distribution (per-school global BB/MB/BSH/BSB + per-topic aggregate —
   per-activity histogram OUT of MVP, decision 66), per-session progress, facilitator
@@ -552,3 +599,37 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   realtime spam). Pure-client failures (e.g. `CAMERA_DENIED`) surface
   inline in the component (no endpoint result exists).
 - Canonical convention text: `02§3` (binding); acceptance rows: `08`.
+
+## F-18 AI-assisted mission selection [FAS own-groups; ADMIN all-school; SA active-school]
+
+- Per child per topic (P = `/api/sessions/:sid/topics/:stid/children/:cid`):
+  `POST P/missions/suggest` (Idempotency-Key; no body — client sends `{}`;
+  non-streaming, decision 77). The action asks Gemini to pick up to 4
+  missions from the Mission Bank restricted to the session's CURRENT program
+  AND linked to the session topic's master topic (decision 78). Context:
+  program name, topic name, child name + age, per-activity context from the
+  existing 1–4 star values using the BB/MB/BSH/BSB level labels, and all
+  candidate mission IDs + names (decision 79). Model output is a strict JSON
+  array `[{"id":12,"probability":85},...]` — independent integer probability
+  0–100, at most 4 entries, no prose/fence (decision 80).
+- Server validates IDs against the candidate set, dedupes, sorts by
+  probability DESC then mission_id ASC, truncates to 4, and resolves names
+  from the live bank (decision 81). It then AUTO-SAVES with the same replace-set
+  Tx as `PUT P/missions` (OPENED and FINISHED; DRAFT → 200 `SESSION_LOCKED`,
+  decision 75; Gemini is called OUTSIDE the Tx). Response 200
+  `{data:{missions:[{mission_id,name,probability}],model:string|null,generated_at:string}}`
+  (decision 85). A modal shows each selected mission name + probability %;
+  picks stay editable through the ordinary picker (decision 83).
+- Empty candidate bank → 200 `VALIDATION` (**existing code reused
+  deliberately** — no new code). Gemini down/timeout, malformed output, or
+  out-of-range probability → 200 `AI_FAILED`: old picks are kept, nothing is
+  written, nothing is published. All failures use existing codes only:
+  `VALIDATION`, `NOT_FOUND`, `NOT_OWNER`, `SESSION_LOCKED`, `CHILD_INACTIVE`,
+  `AI_FAILED`, `MISSION_LIMIT`, `DB_UNAVAILABLE` (decision 86; `MISSION_LIMIT`
+  belongs to the manual 5th pick — the suggest path truncates instead).
+  Post-commit publishes the existing `mission-pick.changed` + public
+  `report.changed` pair; no new SSE event name.
+- Prompts live in `prompts/narrative/{system,user}.md` (moved) and
+  `prompts/mission-selection/{system,user}.md` (new); both rendered from files
+  with `{{Var}}` `strings.Replace`, no inlining (decision 84). Full design:
+  `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.

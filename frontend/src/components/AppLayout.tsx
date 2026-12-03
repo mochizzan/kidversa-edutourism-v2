@@ -22,7 +22,7 @@
  *
  * Icons come from @ant-design/icons; no hand-authored SVG.
  */
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Avatar,
@@ -31,7 +31,6 @@ import {
   Dropdown,
   Layout,
   Select,
-  Tooltip,
   Typography,
 } from 'antd'
 import type { MenuProps } from 'antd'
@@ -59,6 +58,7 @@ import { useAuth, type Role, type School } from '../lib/auth'
 import { CrumbNamesProvider } from '../lib/crumbs'
 import { registerSignal } from '../lib/stream'
 import Breadcrumbs from './Breadcrumbs'
+import Hint from './Hint'
 import SettingsModal from './SettingsModal'
 import StreamGate from './StreamGate'
 
@@ -199,15 +199,16 @@ function RailNav({
               toggle that hides a list nobody can see and becomes a link to the
               group's landing page (its first destination). */}
           {collapsed ? (
-            <Link
-              to={children[0].key}
-              className="kv-rail-link"
-              aria-label={label}
-              title={label}
-              onClick={onNavigate}
-            >
-              {content}
-            </Link>
+            <Hint label={label}>
+              <Link
+                to={children[0].key}
+                className="kv-rail-link"
+                aria-label={label}
+                onClick={onNavigate}
+              >
+                {content}
+              </Link>
+            </Hint>
           ) : (
             <button
               type="button"
@@ -251,31 +252,35 @@ function RailNav({
     }
 
     const current = entry.key === activeKey
+    const entryLabel = t(`menu:${entry.labelKey}`)
+    const link = (
+      <Link
+        to={entry.key}
+        className="kv-rail-link"
+        aria-label={entryLabel}
+        aria-current={current ? 'page' : undefined}
+        onClick={onNavigate}
+      >
+        <span className="kv-rail-icon" aria-hidden="true">
+          {NAV_ICONS[entry.key]}
+        </span>
+        <span className="kv-rail-label">{entryLabel}</span>
+        {entry.key === '/users' && pending > 0 ? (
+          <span className="kv-rail-badge">
+            {pending}
+            <span className="kv-sr-only">
+              {t('menu:pendingApprovals', { count: pending })}
+            </span>
+          </span>
+        ) : null}
+      </Link>
+    )
     return (
       <li
         key={entry.key}
         className={`kv-rail-item${current ? ' is-current' : ''}`}
       >
-        <Link
-          to={entry.key}
-          className="kv-rail-link"
-          aria-current={current ? 'page' : undefined}
-          title={collapsed ? t(`menu:${entry.labelKey}`) : undefined}
-          onClick={onNavigate}
-        >
-          <span className="kv-rail-icon" aria-hidden="true">
-            {NAV_ICONS[entry.key]}
-          </span>
-          <span className="kv-rail-label">{t(`menu:${entry.labelKey}`)}</span>
-          {entry.key === '/users' && pending > 0 ? (
-            <span className="kv-rail-badge" title={t('menu:pendingApprovals', { count: pending })}>
-              {pending}
-              <span className="kv-sr-only">
-                {t('menu:pendingApprovals', { count: pending })}
-              </span>
-            </span>
-          ) : null}
-        </Link>
+        {collapsed ? <Hint label={entryLabel}>{link}</Hint> : link}
       </li>
     )
   }
@@ -316,7 +321,7 @@ function Brand({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export default function AppLayout() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { user, school, switchSchool, logout, impersonation } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -332,6 +337,24 @@ export default function AppLayout() {
   // Manual accordion overrides; sections open themselves by default when one
   // of their children is the current page.
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({})
+  const burgerRef = useRef<HTMLButtonElement | null>(null)
+  const drawerNavRef = useRef<HTMLElement | null>(null)
+  const drawerWasOpened = useRef(false)
+
+  // WCAG 3.1.1: the document language must match the content language. i18n.ts
+  // owns the persisted choice, so mirror it here on boot and on every change
+  // without touching that module. The typeof guard keeps this SSR/jsdom safe.
+  useEffect(() => {
+    const syncLang = (lang: string) => {
+      if (typeof document === 'undefined' || !lang) return
+      document.documentElement.lang = lang.split('-')[0]
+    }
+    syncLang(i18n.language)
+    i18n.on('languageChanged', syncLang)
+    return () => {
+      i18n.off('languageChanged', syncLang)
+    }
+  }, [i18n])
 
   // SA switcher candidates (active schools; server validates on switch anyway).
   useEffect(() => {
@@ -468,6 +491,22 @@ export default function AppLayout() {
 
   const onNavigate = () => setDrawerOpen(false)
 
+  // rc-drawer already traps Tab between sentinels and restores focus to the
+  // trigger. Add only what it does not do: land on the first nav control when
+  // the panel finishes opening, and make the burger the explicit landing spot
+  // when a nav link closes the drawer during a route change.
+  const onDrawerOpenChange = (open: boolean) => {
+    if (open) {
+      drawerWasOpened.current = true
+      const first = drawerNavRef.current?.querySelector<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      first?.focus()
+    } else if (drawerWasOpened.current) {
+      burgerRef.current?.focus()
+    }
+  }
+
   const railFoot = (
     <div className="kv-rail__foot">
       {schoolSwitch ? <div className="kv-rail__school">{schoolSwitch}</div> : null}
@@ -497,7 +536,7 @@ export default function AppLayout() {
             <DownOutlined />
           </button>
         </Dropdown>
-        <Tooltip title={t('menu:settings')}>
+        <Hint label={t('menu:settings')}>
           <Button
             className="kv-rail-icon-btn"
             type="text"
@@ -505,7 +544,7 @@ export default function AppLayout() {
             aria-label={t('menu:settings')}
             onClick={() => setSettingsOpen(true)}
           />
-        </Tooltip>
+        </Hint>
       </div>
     </div>
   )
@@ -533,7 +572,7 @@ export default function AppLayout() {
       >
         <div className="kv-rail-head">
           <Brand />
-          <Tooltip title={railCollapsed ? t('menu:expandNav') : t('menu:collapseNav')}>
+          <Hint label={railCollapsed ? t('menu:expandNav') : t('menu:collapseNav')}>
             <Button
               className="kv-rail-toggle"
               type="text"
@@ -543,7 +582,7 @@ export default function AppLayout() {
               aria-controls="kv-rail-nav"
               onClick={() => setRailCollapsed((value) => !value)}
             />
-          </Tooltip>
+          </Hint>
         </div>
         <nav className="kv-rail-nav" id="kv-rail-nav" aria-label={t('menu:navLabel')}>
           {renderNav()}
@@ -554,15 +593,17 @@ export default function AppLayout() {
       <div className="kv-main">
         <header className="kv-mobilebar">
           <Brand />
-          <Tooltip title={t('menu:openNav')}>
+          <Hint label={t('menu:openNav')}>
             <Button
+              ref={burgerRef}
               className="kv-burger"
               type="text"
               icon={<MenuOutlined />}
               aria-label={t('menu:openNav')}
+              style={{ minWidth: 44, minHeight: 44 }}
               onClick={() => setDrawerOpen(true)}
             />
-          </Tooltip>
+          </Hint>
         </header>
         <Content className="kv-content">
           <StreamGate />
@@ -613,8 +654,10 @@ export default function AppLayout() {
         rootClassName="kv-drawer"
         title={<Brand onNavigate={onNavigate} />}
         onClose={onNavigate}
+        afterOpenChange={onDrawerOpenChange}
       >
         <nav
+          ref={drawerNavRef}
           className="kv-rail-nav"
           id="kv-drawer-nav"
           aria-label={t('menu:navLabel')}

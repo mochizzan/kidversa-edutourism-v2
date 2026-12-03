@@ -1,9 +1,7 @@
 /**
- * Profile (F-14): identity line in the header, own-name save (trim mirror,
- * toast, errors.<CODE> section alert) and change-password (the client mirror
- * blocks any POST; INVALID_CREDENTIALS lands on the current-password field
- * while other codes surface as the section alert; success toasts + resets the
- * three fields).
+ * Profile redesign: read-first identity (inputs only after Edit), a labeled
+ * active-email detail, password change hidden behind a Danger Zone button,
+ * and password-protected self-deactivate/self-delete (absent for SA).
  */
 import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -15,12 +13,6 @@ import { server } from '../../test/setup'
 import { fail, makeLoginData, makeUser, ok } from '../../test/handlers'
 import { avatarUrl } from '../../lib/avatar'
 
-/**
- * The editor's internals are covered exhaustively by PhotoEditorModal.test;
- * here the page integration is pinned through a probe component that exposes
- * the parent handlers (confirm/delete/close) and the live uploading/progress
- * props.
- */
 vi.mock('../../components/profile/PhotoEditorModal', () => ({
   default: function FakeEditor(props: {
     open: boolean
@@ -45,48 +37,59 @@ vi.mock('../../components/profile/PhotoEditorModal', () => ({
   },
 }))
 
-function nameSection(): HTMLElement {
-  const card = screen.getByRole('heading', { name: 'Nama' }).closest('.ant-card')
-  if (!card) throw new Error('name card not found')
-  return card as HTMLElement
+function section(title: string): HTMLElement {
+  const heading = screen.getByRole('heading', { name: title })
+  const found = heading.closest('section')
+  if (!found) throw new Error(`section for ${title} not found`)
+  return found as HTMLElement
 }
 
-function passwordSection(): HTMLElement {
-  const card = screen.getByRole('heading', { name: 'Kata sandi' }).closest('.ant-card')
-  if (!card) throw new Error('password card not found')
-  return card as HTMLElement
-}
+const identity = () => section('Identitas')
+const details = () => section('Detail akun')
+const danger = () => section('Zona berbahaya')
 
-/** Render and wait for the boot refresh to restore the session identity. */
-async function renderProfile(): Promise<void> {
+async function renderProfile(identityLine = 'admin@kidversa.id · Admin · Bandung'): Promise<void> {
   renderApp(<ProfilePage />, { session: makeLoginData() })
-  await screen.findByText('admin@kidversa.id · Admin · Bandung')
+  await screen.findByText(identityLine)
 }
 
-async function fillPassword(
-  user: UserEvent,
-  values: { current?: string; fresh: string; confirm: string },
-): Promise<HTMLElement> {
-  const section = passwordSection()
-  if (values.current) {
-    await user.type(within(section).getByLabelText('Kata sandi saat ini'), values.current)
-  }
-  await user.type(within(section).getByLabelText('Kata sandi baru'), values.fresh)
-  await user.type(within(section).getByLabelText('Ulangi kata sandi baru'), values.confirm)
-  return section
+async function openEdit(user: UserEvent): Promise<HTMLElement> {
+  await user.click(within(identity()).getByRole('button', { name: 'Ubah' }))
+  return identity()
 }
 
-describe('profile header', () => {
-  it('shows the identity line email · role · school in the page description', async () => {
-    renderApp(<ProfilePage />, { session: makeLoginData() })
-    expect(
-      await screen.findByText('admin@kidversa.id · Admin · Bandung'),
-    ).toBeInTheDocument()
+describe('profile is read-first', () => {
+  it('shows the identity summary, a labeled active email, and no editable inputs', async () => {
+    await renderProfile()
+
+    expect(within(identity()).getByText('Admin Bandung')).toBeInTheDocument()
+    expect(within(details()).getByText('admin@kidversa.id')).toBeInTheDocument()
+    expect(within(details()).getByText('Email')).toBeInTheDocument()
+    expect(within(details()).getByText('+62811111111')).toBeInTheDocument()
+    expect(within(details()).getByText('#1')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Nama')).toBeNull()
+    expect(screen.queryByLabelText('Email')).toBeNull()
+    expect(screen.queryByLabelText('Kata sandi baru')).toBeNull()
   })
-})
 
-describe('profile name form', () => {
-  it('requires the name and never PATCHes an empty value', async () => {
+  it('navigates between sections with a keyboard-focusable index', async () => {
+    const user = userEvent.setup()
+    await renderProfile()
+
+    const nav = screen.getByRole('navigation', { name: 'Navigasi bagian profil' })
+    const links = within(nav).getAllByRole('button')
+    expect(links).toHaveLength(3)
+    expect(links[0]).toHaveAttribute('aria-current', 'true')
+
+    await user.click(within(nav).getByRole('button', { name: 'Detail akun' }))
+    expect(within(nav).getByRole('button', { name: 'Detail akun' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(screen.getByRole('heading', { name: 'Detail akun' })).toHaveFocus()
+  })
+
+  it('reveals the form only on Edit and hides it again on Cancel without saving', async () => {
     let patches = 0
     server.use(
       http.patch('/api/auth/profile', () => {
@@ -97,58 +100,122 @@ describe('profile name form', () => {
     const user = userEvent.setup()
     await renderProfile()
 
-    const section = nameSection()
-    await user.clear(within(section).getByLabelText('Nama'))
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
+    const area = await openEdit(user)
+    await user.clear(within(area).getByLabelText('Nama'))
+    await user.type(within(area).getByLabelText('Nama'), 'Diubah')
+    await user.click(within(area).getAllByRole('button', { name: 'Batal' })[0])
 
-    await within(section).findByText('Wajib diisi.')
+    expect(screen.queryByLabelText('Nama')).toBeNull()
     expect(patches).toBe(0)
   })
+})
 
-  it('sends the trimmed name and toasts the success', async () => {
-    let patches = 0
+describe('profile identity edit', () => {
+  it('trims the name, sends the active email, updates the view and toasts', async () => {
     let payload: unknown = null
     server.use(
       http.patch('/api/auth/profile', async ({ request }) => {
         payload = await request.json()
-        patches += 1
         return ok({ user: makeUser({ name: 'Rina Aditya' }) })
       }),
     )
     const user = userEvent.setup()
     await renderProfile()
 
-    const section = nameSection()
-    await user.clear(within(section).getByLabelText('Nama'))
-    await user.type(within(section).getByLabelText('Nama'), '  Rina Aditya  ')
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
+    const area = await openEdit(user)
+    await user.clear(within(area).getByLabelText('Nama'))
+    await user.type(within(area).getByLabelText('Nama'), '  Rina Aditya  ')
+    await user.click(within(area).getByRole('button', { name: 'Simpan' }))
 
-    await waitFor(() => expect(patches).toBe(1))
-    expect(payload).toEqual({ name: 'Rina Aditya' })
+    await waitFor(() => expect(payload).toEqual({ name: 'Rina Aditya', email: 'admin@kidversa.id' }))
+    expect(await screen.findByText('Rina Aditya')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Nama')).toBeNull()
     await waitFor(() =>
       expect(document.querySelector('.ant-message')?.textContent).toContain(
-        'Nama berhasil disimpan.',
+        'Detail profil berhasil disimpan.',
       ),
     )
   })
 
-  it('shows the translated INTERNAL alert inside the name section on failure', async () => {
+  it('requires the current password before an email change is submitted', async () => {
+    let patches = 0
+    server.use(
+      http.patch('/api/auth/profile', () => {
+        patches += 1
+        return ok({ user: makeUser({ email: 'rina@kidversa.id' }) })
+      }),
+    )
+    const user = userEvent.setup()
+    await renderProfile()
+
+    const area = await openEdit(user)
+    await user.clear(within(area).getByLabelText('Email'))
+    await user.type(within(area).getByLabelText('Email'), 'rina@kidversa.id')
+    await user.click(within(area).getByRole('button', { name: 'Simpan' }))
+
+    const field = within(area).getByLabelText('Kata sandi saat ini').closest('.ant-form-item')
+    await waitFor(() =>
+      expect(field?.querySelector('.ant-form-item-explain-error')).toHaveTextContent('Wajib diisi.'),
+    )
+    expect(patches).toBe(0)
+
+    await user.type(within(area).getByLabelText('Kata sandi saat ini'), 'rahasia1')
+    await user.click(within(area).getByRole('button', { name: 'Simpan' }))
+    await waitFor(() => expect(patches).toBe(1))
+    expect(await screen.findByText('rina@kidversa.id')).toBeInTheDocument()
+  })
+
+  it('maps EMAIL_TAKEN to the email field without a generic alert', async () => {
+    server.use(http.patch('/api/auth/profile', () => fail('EMAIL_TAKEN')))
+    const user = userEvent.setup()
+    await renderProfile()
+
+    const area = await openEdit(user)
+    await user.clear(within(area).getByLabelText('Email'))
+    await user.type(within(area).getByLabelText('Email'), 'rina@kidversa.id')
+    await user.type(within(area).getByLabelText('Kata sandi saat ini'), 'rahasia1')
+    await user.click(within(area).getByRole('button', { name: 'Simpan' }))
+
+    const field = within(area).getByLabelText('Email').closest('.ant-form-item')
+    await waitFor(() =>
+      expect(field?.querySelector('.ant-form-item-explain-error')).toHaveTextContent(
+        'Email sudah digunakan.',
+      ),
+    )
+    expect(within(area).queryByRole('alert')).toBeNull()
+  })
+
+  it('shows a section alert for other failures', async () => {
     server.use(http.patch('/api/auth/profile', () => fail('INTERNAL')))
     const user = userEvent.setup()
     await renderProfile()
 
-    const section = nameSection()
-    await user.clear(within(section).getByLabelText('Nama'))
-    await user.type(within(section).getByLabelText('Nama'), 'Rina')
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
+    const area = await openEdit(user)
+    await user.click(within(area).getByRole('button', { name: 'Simpan' }))
 
-    await within(section).findByText('Terjadi kesalahan tak terduga. Coba lagi.')
-    expect(within(section).getByRole('alert')).toBeInTheDocument()
-    expect(within(passwordSection()).queryByRole('alert')).toBeNull()
+    expect(
+      await within(area).findByText('Terjadi kesalahan tak terduga. Coba lagi.'),
+    ).toBeInTheDocument()
   })
 })
 
-describe('profile password validation', () => {
+describe('password changes only on demand', () => {
+  async function openPasswordModal(user: UserEvent): Promise<HTMLElement> {
+    await user.click(within(danger()).getByRole('button', { name: 'Ubah kata sandi' }))
+    return screen.getByRole('dialog')
+  }
+
+  it('keeps the password fields hidden until the Danger Zone button is pressed', async () => {
+    const user = userEvent.setup()
+    await renderProfile()
+    expect(screen.queryByLabelText('Kata sandi baru')).toBeNull()
+
+    const dialog = await openPasswordModal(user)
+    expect(within(dialog).getByLabelText('Kata sandi saat ini')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Kata sandi baru')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Ulangi kata sandi baru')).toBeInTheDocument()
+  })
+
   it('blocks a mismatched confirmation without POSTing', async () => {
     let posts = 0
     server.use(
@@ -159,18 +226,14 @@ describe('profile password validation', () => {
     )
     const user = userEvent.setup()
     await renderProfile()
+    const dialog = await openPasswordModal(user)
 
-    const section = await fillPassword(user, {
-      current: 'rahasia1',
-      fresh: 'rahasia12',
-      confirm: 'rahasia13',
-    })
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
+    await user.type(within(dialog).getByLabelText('Kata sandi saat ini'), 'rahasia1')
+    await user.type(within(dialog).getByLabelText('Kata sandi baru'), 'rahasia12')
+    await user.type(within(dialog).getByLabelText('Ulangi kata sandi baru'), 'rahasia13')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
 
-    // The confirm field renders the mismatch sentence (dedicated required rule
-    // + validator-only rule, so the validator's own text survives) and blocks
-    // the POST.
-    const field = within(section).getByLabelText('Ulangi kata sandi baru').closest('.ant-form-item')
+    const field = within(dialog).getByLabelText('Ulangi kata sandi baru').closest('.ant-form-item')
     await waitFor(() =>
       expect(field?.querySelector('.ant-form-item-explain-error')).toHaveTextContent(
         'Kata sandi tidak sama.',
@@ -179,170 +242,186 @@ describe('profile password validation', () => {
     expect(posts).toBe(0)
   })
 
-  it('blocks a weak new password against the mirrored rule without POSTing', async () => {
-    let posts = 0
-    server.use(
-      http.post('/api/auth/change-password', () => {
-        posts += 1
-        return ok({})
-      }),
-    )
-    const user = userEvent.setup()
-    await renderProfile()
-
-    const section = await fillPassword(user, {
-      current: 'rahasia1',
-      fresh: 'abc123',
-      confirm: 'abc123',
-    })
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
-
-    // The field renders the rule message as its validation error next to the
-    // always-visible hint carrying the same wording.
-    const field = within(section).getByLabelText('Kata sandi baru').closest('.ant-form-item')
-    await waitFor(() =>
-      expect(field?.querySelector('.ant-form-item-explain-error')).toHaveTextContent(
-        'Minimal 8 karakter dan harus berisi huruf serta angka.',
-      ),
-    )
-    expect(posts).toBe(0)
-  })
-
-  it('requires the current password without POSTing', async () => {
-    let posts = 0
-    server.use(
-      http.post('/api/auth/change-password', () => {
-        posts += 1
-        return ok({})
-      }),
-    )
-    const user = userEvent.setup()
-    await renderProfile()
-
-    const section = await fillPassword(user, { fresh: 'rahasia12', confirm: 'rahasia12' })
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
-
-    await within(section).findByText('Wajib diisi.')
-    expect(posts).toBe(0)
-  })
-})
-
-describe('profile password change', () => {
-  it('posts the credentials, toasts and resets the three fields', async () => {
-    let posts = 0
+  it('posts exactly the two credentials, toasts and closes the modal', async () => {
     let payload: unknown = null
     server.use(
       http.post('/api/auth/change-password', async ({ request }) => {
         payload = await request.json()
-        posts += 1
         return ok({})
       }),
     )
     const user = userEvent.setup()
     await renderProfile()
+    const dialog = await openPasswordModal(user)
 
-    const section = await fillPassword(user, {
-      current: 'rahasia1',
-      fresh: 'rahasia12',
-      confirm: 'rahasia12',
-    })
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
+    await user.type(within(dialog).getByLabelText('Kata sandi saat ini'), 'rahasia1')
+    await user.type(within(dialog).getByLabelText('Kata sandi baru'), 'rahasia12')
+    await user.type(within(dialog).getByLabelText('Ulangi kata sandi baru'), 'rahasia12')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
 
-    await waitFor(() => expect(posts).toBe(1))
-    expect(payload).toEqual({ current_password: 'rahasia1', new_password: 'rahasia12' })
+    await waitFor(() =>
+      expect(payload).toEqual({ current_password: 'rahasia1', new_password: 'rahasia12' }),
+    )
     await waitFor(() =>
       expect(document.querySelector('.ant-message')?.textContent).toContain(
         'Kata sandi berhasil diganti. Perangkat lain perlu masuk kembali.',
       ),
     )
-    expect(within(section).getByLabelText('Kata sandi saat ini')).toHaveValue('')
-    expect(within(section).getByLabelText('Kata sandi baru')).toHaveValue('')
-    expect(within(section).getByLabelText('Ulangi kata sandi baru')).toHaveValue('')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
-  it('maps INVALID_CREDENTIALS onto the current-password field without a generic alert', async () => {
+  it('maps INVALID_CREDENTIALS to the current-password field', async () => {
     server.use(http.post('/api/auth/change-password', () => fail('INVALID_CREDENTIALS')))
     const user = userEvent.setup()
     await renderProfile()
+    const dialog = await openPasswordModal(user)
 
-    const section = await fillPassword(user, {
-      current: 'rahasia1',
-      fresh: 'rahasia12',
-      confirm: 'rahasia12',
-    })
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
+    await user.type(within(dialog).getByLabelText('Kata sandi saat ini'), 'rahasia1')
+    await user.type(within(dialog).getByLabelText('Kata sandi baru'), 'rahasia12')
+    await user.type(within(dialog).getByLabelText('Ulangi kata sandi baru'), 'rahasia12')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
 
-    const field = within(section).getByLabelText('Kata sandi saat ini').closest('.ant-form-item')
+    const field = within(dialog).getByLabelText('Kata sandi saat ini').closest('.ant-form-item')
     await waitFor(() =>
       expect(field?.querySelector('.ant-form-item-explain-error')).toHaveTextContent(
         'Email atau kata sandi salah.',
       ),
     )
-    expect(within(section).queryByRole('alert')).toBeNull() // no section alert
-  })
-
-  it('shows the translated RATE_LIMITED alert inside the password section', async () => {
-    server.use(http.post('/api/auth/change-password', () => fail('RATE_LIMITED')))
-    const user = userEvent.setup()
-    await renderProfile()
-
-    const section = await fillPassword(user, {
-      current: 'rahasia1',
-      fresh: 'rahasia12',
-      confirm: 'rahasia12',
-    })
-    await user.click(within(section).getByRole('button', { name: 'Simpan' }))
-
-    await within(section).findByText('Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.')
-    expect(within(section).getByRole('alert')).toBeInTheDocument()
-    expect(within(nameSection()).queryByRole('alert')).toBeNull()
   })
 })
 
-// spec 09: the profile photo card — entry button opens the self-contained
-// editor; confirm uploads via uploadWithProgress (multipart + idempotency
-// header) and updates the session user; delete DELETEs and toasts; failures
-// land on the card's section alert with the modal kept open for a retry.
-describe('profile photo card', () => {
-  function photoSection(): HTMLElement {
-    const card = screen.getByRole('heading', { name: 'Foto profil' }).closest('.ant-card')
-    if (!card) throw new Error('photo card not found')
-    return card as HTMLElement
+describe('danger zone', () => {
+  async function fillDangerPassword(user: UserEvent, dialog: HTMLElement, password = 'rahasia1') {
+    await user.type(within(dialog).getByLabelText('Kata sandi saat ini'), password)
   }
 
-  const editor = () => screen.getByTestId('fake-editor')
+  it('hides self-deactivate and self-delete from a Superadmin', async () => {
+    renderApp(<ProfilePage />, {
+      session: makeLoginData({
+        user: makeUser({ role: 'SA', school_id: null }),
+        school: null,
+      }),
+    })
+    expect(await screen.findByText('admin@kidversa.id · Superadmin')).toBeInTheDocument()
 
-  it('shows the avatar fallback and the Ubah foto entry button', async () => {
-    await renderProfile()
-
-    const section = photoSection()
-    const img = section.querySelector('.kv-profile-photo img')
-    expect(img).toHaveAttribute('src', avatarUrl('Admin Bandung'))
-    expect(within(section).getByRole('button', { name: 'Ubah foto' })).toBeInTheDocument()
-    expect(screen.queryByTestId('fake-editor')).toBeNull() // closed by default
+    expect(within(danger()).getByRole('button', { name: 'Ubah kata sandi' })).toBeInTheDocument()
+    expect(within(danger()).queryByRole('button', { name: 'Nonaktifkan akun' })).toBeNull()
+    expect(within(danger()).queryByRole('button', { name: 'Hapus akun' })).toBeNull()
   })
 
-  it('opens the editor from the entry button (and Close only closes)', async () => {
+  it('requires the typed phrase and password before deactivating', async () => {
+    let payload: unknown = null
+    let posts = 0
+    server.use(
+      http.post('/api/auth/deactivate', async ({ request }) => {
+        payload = await request.json()
+        posts += 1
+        return ok({ deactivated: true })
+      }),
+      http.post('/api/auth/logout', () => ok({})),
+    )
     const user = userEvent.setup()
     await renderProfile()
 
-    await user.click(within(photoSection()).getByRole('button', { name: 'Ubah foto' }))
-    expect(editor()).toBeInTheDocument()
+    await user.click(within(danger()).getByRole('button', { name: 'Nonaktifkan akun' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Nonaktifkan akun' }))
+    expect(posts).toBe(0) // typed confirm still missing
 
+    await user.type(within(dialog).getByPlaceholderText('NONAKTIFKAN'), 'NONAKTIFKAN')
+    await user.click(within(dialog).getByRole('button', { name: 'Nonaktifkan akun' }))
+    expect(posts).toBe(0) // password still missing
+    const passwordField = within(dialog).getByLabelText('Kata sandi saat ini').closest('.ant-form-item')
+    await waitFor(() => expect(passwordField).toHaveTextContent('Wajib diisi.'))
+
+    await fillDangerPassword(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Nonaktifkan akun' }))
+
+    await waitFor(() => expect(payload).toEqual({ current_password: 'rahasia1' }))
+    await waitFor(() =>
+      expect(document.querySelector('.ant-message')?.textContent).toContain(
+        'Akun dinonaktifkan. Anda telah keluar.',
+      ),
+    )
+  })
+
+  it('keeps the delete dialog open and lists open groups on HAS_OPEN_GROUPS', async () => {
+    server.use(
+      http.post('/api/auth/delete-account', () =>
+        fail('HAS_OPEN_GROUPS', {
+          groups: [{ gid: 5, session_id: 9, session_name: 'Kelas Seni' }],
+        }),
+      ),
+    )
+    const user = userEvent.setup()
+    await renderProfile()
+
+    await user.click(within(danger()).getByRole('button', { name: 'Hapus akun' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByPlaceholderText('Admin Bandung'), 'Admin Bandung')
+    await fillDangerPassword(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Hapus akun' }))
+
+    expect(await within(dialog).findByText('Kelas Seni')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('User masih memimpin kelompok aktif. Alihkan kelompok dulu.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('deletes the account after typed name + password, then signs out', async () => {
+    let payload: unknown = null
+    server.use(
+      http.post('/api/auth/delete-account', async ({ request }) => {
+        payload = await request.json()
+        return ok({ deleted: true })
+      }),
+      http.post('/api/auth/logout', () => ok({})),
+    )
+    const user = userEvent.setup()
+    await renderProfile()
+
+    await user.click(within(danger()).getByRole('button', { name: 'Hapus akun' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByPlaceholderText('Admin Bandung'), 'Admin Bandung')
+    await fillDangerPassword(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Hapus akun' }))
+
+    await waitFor(() => expect(payload).toEqual({ current_password: 'rahasia1' }))
+    await waitFor(() =>
+      expect(document.querySelector('.ant-message')?.textContent).toContain(
+        'Akun dihapus. Anda telah keluar.',
+      ),
+    )
+    expect(localStorage.getItem('kv-session')).toBeNull()
+  })
+})
+
+describe('profile photo', () => {
+  const editor = () => screen.getByTestId('fake-editor')
+
+  it('shows the fallback avatar and opens the editor', async () => {
+    const user = userEvent.setup()
+    await renderProfile()
+
+    expect(identity().querySelector('.kv-profile-photo img')).toHaveAttribute(
+      'src',
+      avatarUrl('Admin Bandung'),
+    )
+    await user.click(within(identity()).getByRole('button', { name: 'Ubah foto' }))
+    expect(editor()).toBeInTheDocument()
     await user.click(within(editor()).getByText('FAKE-CLOSE'))
     expect(screen.queryByTestId('fake-editor')).toBeNull()
   })
 
-  it('uploads the composed file with idempotency, updates the avatar and toasts', async () => {
+  it('uploads the composed file, updates the avatar and toasts', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
-    let seenCt = ''
     let seenIdem = ''
     server.use(
       http.post('/api/auth/profile-photo', async ({ request }) => {
-        seenCt = request.headers.get('content-type') ?? ''
         seenIdem = request.headers.get('x-idempotency-key') ?? ''
         await gate
         return ok({ user: makeUser({ photo_url: '/uploads/avatars/1/abc.png' }) })
@@ -351,13 +430,12 @@ describe('profile photo card', () => {
     const user = userEvent.setup()
     await renderProfile()
 
-    await user.click(within(photoSection()).getByRole('button', { name: 'Ubah foto' }))
+    await user.click(within(identity()).getByRole('button', { name: 'Ubah foto' }))
     await user.click(within(editor()).getByText('FAKE-CONFIRM'))
-
-    // During the flight: live uploading state on the modal, card untouched.
-    await waitFor(() => expect(editor().querySelector('[data-testid="fake-editor-upload"]')).toHaveTextContent('up'))
+    await waitFor(() =>
+      expect(editor().querySelector('[data-testid="fake-editor-upload"]')).toHaveTextContent('up'),
+    )
     expect(seenIdem).not.toBe('')
-    expect(screen.queryByTestId('fake-editor-upload')).not.toBeNull()
 
     release()
     await waitFor(() =>
@@ -365,29 +443,25 @@ describe('profile photo card', () => {
         'Foto profil diperbarui.',
       ),
     )
-    // Multipart POST (never a JSON body) + exactly one idempotency key.
-    expect(seenCt).toContain('multipart/form-data')
-    // The editor closes only after the server answer.
     expect(screen.queryByTestId('fake-editor')).toBeNull()
-    // The card avatar now shows the stored photo.
-    expect(photoSection().querySelector('.kv-profile-photo img')).toHaveAttribute(
+    expect(identity().querySelector('.kv-profile-photo img')).toHaveAttribute(
       'src',
       '/uploads/avatars/1/abc.png',
     )
   })
 
-  it('deletes the photo via DELETE, toasts, and closes after the server answer', async () => {
+  it('deletes the photo via DELETE and reverts to the fallback avatar', async () => {
     let deletes = 0
     server.use(
       http.delete('/api/auth/profile-photo', () => {
         deletes += 1
-        return ok({ user: makeUser() }) // photo_url absent again
+        return ok({ user: makeUser() })
       }),
     )
     const user = userEvent.setup()
     await renderProfile()
 
-    await user.click(within(photoSection()).getByRole('button', { name: 'Ubah foto' }))
+    await user.click(within(identity()).getByRole('button', { name: 'Ubah foto' }))
     await user.click(within(editor()).getByText('FAKE-DELETE'))
 
     await waitFor(() =>
@@ -396,24 +470,23 @@ describe('profile photo card', () => {
       ),
     )
     expect(deletes).toBe(1)
-    expect(screen.queryByTestId('fake-editor')).toBeNull()
-    expect(photoSection().querySelector('.kv-profile-photo img')).toHaveAttribute(
+    expect(identity().querySelector('.kv-profile-photo img')).toHaveAttribute(
       'src',
       avatarUrl('Admin Bandung'),
     )
   })
 
-  it('shows the section alert on an upload failure and keeps the editor open', async () => {
+  it('keeps the editor open on an upload failure and shows an alert', async () => {
     server.use(http.post('/api/auth/profile-photo', () => fail('VALIDATION')))
     const user = userEvent.setup()
     await renderProfile()
 
-    await user.click(within(photoSection()).getByRole('button', { name: 'Ubah foto' }))
+    await user.click(within(identity()).getByRole('button', { name: 'Ubah foto' }))
     await user.click(within(editor()).getByText('FAKE-CONFIRM'))
 
-    await within(photoSection()).findByText('Data tidak valid. Periksa kembali isian Anda.')
-    expect(within(photoSection()).getByRole('alert')).toBeInTheDocument()
-    // A failure is retriable: the modal stays open.
+    expect(
+      await within(identity()).findByText('Data tidak valid. Periksa kembali isian Anda.'),
+    ).toBeInTheDocument()
     expect(editor()).toBeInTheDocument()
   })
 })

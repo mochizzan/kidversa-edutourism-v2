@@ -47,6 +47,12 @@ function childrenHandler() {
   )
 }
 
+function childrenListHandler(rows: ReturnType<typeof sessionChildRow>[]) {
+  return http.get('/api/children', () =>
+    paged(rows, { page: 1, per_page: 1000, total: rows.length }),
+  )
+}
+
 function usersHandler() {
   return http.get('/api/users', () =>
     paged(
@@ -379,7 +385,7 @@ describe('groups panel mutations', () => {
     const picker = within(modal).getByRole('combobox')
     await openDropdown(picker)
     // The existing member is excluded (disabled); only Citra is selectable.
-    await chooseOption('Citra Ayu · SD Cendekia')
+    await chooseOption('Citra Ayu')
     await user.keyboard('{Escape}')
     await user.click(within(modal).getByRole('button', { name: 'Tambah anggota' }))
 
@@ -387,6 +393,112 @@ describe('groups panel mutations', () => {
     expect(posted).toEqual({ child_ids: [4] })
     expect(onChanged).toHaveBeenCalled()
     expect(onMembersAdded).toHaveBeenCalledWith([{ cid: 4, name: 'Citra Ayu' }])
+  })
+
+  it('gives the child picker a visible label and focuses it', async () => {
+    server.use(childrenHandler())
+    renderPanel(detailFixture())
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: /Tambah anggota/ }))
+    const modal = await screen.findByRole('dialog')
+    const label = within(modal).getByText('Anak', { selector: 'label' })
+    // The dialog enters with a CSS-motion fade; wait for the settled state.
+    await waitFor(() => expect(label).toBeVisible())
+    expect(label).toHaveAttribute('for', 'kv-member-add-children')
+    const picker = within(modal).getByRole('combobox', { name: 'Anak' })
+    expect(picker).toHaveAttribute('id', 'kv-member-add-children')
+    expect(picker).toHaveAttribute('aria-describedby', 'kv-member-add-children-hint')
+    expect(
+      within(modal).getByText('Satu anak hanya bisa masuk satu kelompok di sesi ini.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(picker).toHaveFocus())
+  })
+
+  it('blocks children already in another group and names that group', async () => {
+    server.use(
+      childrenListHandler([
+        sessionChildRow(2, 'Aisyah Putri'),
+        sessionChildRow(3, 'Budi Santoso'),
+        sessionChildRow(4, 'Citra Ayu'),
+        sessionChildRow(8, 'Dara Ayu'),
+        sessionChildRow(9, 'Eka Putri'),
+      ]),
+    )
+    renderPanel(
+      detailFixture({
+        groups: [
+          {
+            gid: 5,
+            name: 'Kelompok Merah',
+            own: true,
+            owner: { id: 7, name: 'Dewi Lestari' },
+            owner_missing: false,
+            member_count: 2,
+            consent: { PENDING: 1, SETUJU: 1 },
+            members: [
+              { child_id: 2, name: 'Aisyah Putri', age: 8, school: 'SD Cendekia', consent: 'PENDING' },
+              { child_id: 3, name: 'Budi Santoso', age: 9, school: 'SD Melati', consent: 'SETUJU' },
+            ],
+          },
+          {
+            gid: 6,
+            name: 'Kelompok Biru',
+            own: true,
+            owner: { id: 7, name: 'Dewi Lestari' },
+            owner_missing: false,
+            member_count: 2,
+            consent: {},
+            members: [
+              { child_id: 4, name: 'Citra Ayu', age: 8, school: 'SD Cendekia', consent: 'PENDING' },
+              { child_id: 8, name: 'Dara Ayu', age: 8, school: 'SD Cendekia', consent: 'PENDING' },
+            ],
+          },
+        ],
+      }),
+    )
+    const user = userEvent.setup()
+
+    // The first own group in fixture order is the modal's target.
+    await user.click(screen.getAllByRole('button', { name: /Tambah anggota/ })[0])
+    const modal = await screen.findByRole('dialog')
+    expect(within(modal).getByText('1 tersedia')).toBeInTheDocument()
+    await openDropdown(within(modal).getByRole('combobox'))
+
+    const optionFor = (name: string) => {
+      const option = Array.from(
+        document.querySelectorAll<HTMLElement>('.ant-select-item-option'),
+      ).find((node) => node.textContent?.includes(name))
+      expect(option, name).toBeTruthy()
+      return option as HTMLElement
+    }
+
+    const currentMember = optionFor('Aisyah Putri')
+    expect(currentMember).toHaveClass('ant-select-item-option-disabled')
+    expect(within(currentMember).getByText('Di kelompok ini')).toBeInTheDocument()
+
+    const siblingMember = optionFor('Citra Ayu')
+    expect(siblingMember).toHaveClass('ant-select-item-option-disabled')
+    expect(within(siblingMember).getByText('Di Kelompok Biru')).toBeInTheDocument()
+
+    expect(optionFor('Eka Putri')).not.toHaveClass('ant-select-item-option-disabled')
+  })
+
+  it('explains when every active child is already assigned', async () => {
+    server.use(
+      childrenListHandler([
+        sessionChildRow(2, 'Aisyah Putri'),
+        sessionChildRow(3, 'Budi Santoso'),
+      ]),
+    )
+    renderPanel(detailFixture())
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: /Tambah anggota/ }))
+    const modal = await screen.findByRole('dialog')
+    await within(modal).findByText('Semua anak aktif sudah masuk kelompok')
+    expect(within(modal).queryByRole('combobox')).toBeNull()
+    expect(within(modal).getByRole('button', { name: 'Tambah anggota' })).toBeDisabled()
   })
 
   it('passes the CHILD_DUPLICATE server message through inline', async () => {
@@ -406,11 +518,12 @@ describe('groups panel mutations', () => {
     const modal = await screen.findByRole('dialog')
     const picker = within(modal).getByRole('combobox')
     await openDropdown(picker)
-    await chooseOption('Citra Ayu · SD Cendekia')
+    await chooseOption('Citra Ayu')
     await user.keyboard('{Escape}')
     await user.click(within(modal).getByRole('button', { name: 'Tambah anggota' }))
 
-    await within(modal).findByText('Anak sudah berada di kelompok lain pada sesi ini.')
+    const alert = await within(modal).findByRole('alert')
+    expect(alert).toHaveTextContent('Anak sudah berada di kelompok lain pada sesi ini.')
   })
 })
 
@@ -560,7 +673,7 @@ describe('groups panel children SSE refetch', () => {
     await openDropdown(picker)
     // The refreshed row is present in the dropdown (pre-refresh it did not
     // exist); picking it unblocks the submit (disabled while selection=[]).
-    await chooseOption('Dara Ayu · SD Cendekia')
+    await chooseOption('Dara Ayu')
     await user.keyboard('{Escape}')
     expect(within(modal).getByRole('button', { name: 'Tambah anggota' })).toBeEnabled()
   })

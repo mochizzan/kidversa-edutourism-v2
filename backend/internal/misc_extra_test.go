@@ -1094,8 +1094,7 @@ func TestMscDashboardOverviewAggregateFailures(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := sessionAdminHeaders(t, s, mock)
-		mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)")).
-			WithArgs(int64(1), int64(1), int64(1), int64(1), int64(1), int64(1)).
+		expectOverviewAggregatesQuery(mock, int64(1)).
 			WillReturnError(errors.New("dial tcp: connection refused"))
 		res := doReq(t, app, "GET", "/api/dashboard/overview", "", h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
@@ -1105,10 +1104,9 @@ func TestMscDashboardOverviewAggregateFailures(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := sessionAdminHeaders(t, s, mock)
-		mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)")).
-			WithArgs(int64(1), int64(1), int64(1), int64(1), int64(1), int64(1)).
-			WillReturnRows(sqlmock.NewRows([]string{"children", "open", "finished",
-				"report_links", "narratives", "pending"}).AddRow(1, 0, 0, 0, 0, 0))
+		expectOverviewAggregates(mock, int64(1),
+			sqlmock.NewRows([]string{"children", "open", "finished", "reports", "pending"}).
+				AddRow(1, 0, 0, 0, 0))
 		mock.ExpectQuery(q("FROM sessions s WHERE s.school_id = ?")).
 			WithArgs(int64(1)).
 			WillReturnError(errors.New("dial tcp: connection refused"))
@@ -1120,10 +1118,9 @@ func TestMscDashboardOverviewAggregateFailures(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := sessionAdminHeaders(t, s, mock)
-		mock.ExpectQuery(q("(SELECT COUNT(*) FROM children WHERE school_id = ?)")).
-			WithArgs(int64(1), int64(1), int64(1), int64(1), int64(1), int64(1)).
-			WillReturnRows(sqlmock.NewRows([]string{"children", "open", "finished",
-				"report_links", "narratives", "pending"}).AddRow(1, 0, 0, 0, 0, 0))
+		expectOverviewAggregates(mock, int64(1),
+			sqlmock.NewRows([]string{"children", "open", "finished", "reports", "pending"}).
+				AddRow(1, 0, 0, 0, 0))
 		// progressRows scans 6 destinations; 4 fail mid-iteration.
 		mock.ExpectQuery(q("FROM sessions s WHERE s.school_id = ?")).
 			WithArgs(int64(1)).

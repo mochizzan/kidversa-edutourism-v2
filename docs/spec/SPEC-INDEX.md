@@ -15,6 +15,12 @@ Specification Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan
 > + seed SQL di `backend/seeds/`. child `school` tetap field teks bebas
 > yang terpisah. Rincian: `docs/superpowers/specs/2026-11-18-tenant-to-school-design.md`.
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: fitur F-18 / alur FL-18 / Change 20 dan keputusan
+> terkunci **76–86** (lihat §User decisions locked di bawah). Rincian:
+> `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## Project
 
 Kidversa EduTourism v2 — PAUD/TK assessment and portfolio-report web
@@ -27,13 +33,14 @@ application. Fresh build (no v1). See `00-SCOPE.md`.
 | `00-SCOPE.md` | problem, objective, scope, actors, constraints, assumptions, terminology (incl. envelope, X-School-ID, Idempotency-Key) |
 | `01-TECHSTACK.md` | locked stack + verified APIs (Fiber v3 incl. `middleware/sse` transport-only, React 19, Vite 8, antd v5, OpenWA send-text, Gemini generateContent) + SSE protocol + honest-file rule |
 | `02-ARCHITECTURE.md` | components, pipeline, canonical route table (`GET /api/stream` + `GET /public/stream?token=`), event catalogue + filter + caps (§2c), frontend guards/menu (`lib/stream.ts`, `StreamGate`, event-driven badge/countdown), isolation, boundaries |
-| `03-FEATURES.md` | feature inventory + functional requirements + business rules per role (F-01..F-17 incl. realtime SSE + endpoint feedback notifications) |
-| `04-FLOWS.md` | canonical end-to-end flows FL-01..FL-17 (FL-01..FL-16 product flows + FL-17 test flows) with snapshot ids, failure branches, and SSE publish → signal → refetch tails (FL-10 honest bytes) |
-| `05-DATA.md` | entities, fields, checks, indexes, shapes (incl. SSE frame), transforms, persistence (durable-file rule), hub + publish-after-commit |
-| `06-ERRORS-AND-EDGE-CASES.md` | HTTP-200 envelope taxonomy (E1..E33 + EX), stream propagation/reconnect/filter/caps, retry, races, edges (incl. SSE gap/orphan/revoke) |
-| `07-BEFORE-AFTER.md` | BEFORE (empty) vs AFTER per change incl. decisions recorded per change (Change 11 = SSE migration, Change 12 = server-side paging, Change 13 = test strategy + A4 fixed, Change 14 = spec-code sync remediation round 10, Change 15 = upload rule 50 MB client-side only, Pembaruan 2026-10-11, Change 16 = project structure decisions 33–37, Change 17 = spec↔code audit + total antd migration decisions 38–45, Change 18 = consistency audit round 12 + antd notification decisions 46–50, Change 19 = audit-§4 closure decisions 51–72, Pembaruan 2026-11-18 = rename penuh ke model School) |
-| `08-ACCEPTANCE-CRITERIA.md` | testable Given/When/Then (all 200-envelope assertions + SSE realtime + paging blocks + test strategy acceptance criteria) |
-| `SPEC-INDEX.md` | document index, locked user decisions 1–72 (incl. project-structure decisions 33–37 + audit & antd-migration decisions 38–45 + consistency/notification decisions 46–50 + audit-§4 closure decisions 51–72), implementation notes |
+| `03-FEATURES.md` | feature inventory + functional requirements + business rules per role (F-01..F-18 incl. realtime SSE + endpoint feedback notifications + AI-assisted mission selection) |
+| `04-FLOWS.md` | canonical end-to-end flows FL-01..FL-18 (FL-01..FL-16 + FL-18 product flows + FL-17 test flows) with snapshot ids, failure branches, and SSE publish → signal → refetch tails (FL-10 honest bytes, FL-18 AI selection) |
+| `05-DATA.md` | entities, fields, checks, indexes, shapes (incl. SSE frame), transforms, persistence (durable-file rule), hub + publish-after-commit, prompt folder layout (no schema change) |
+| `06-ERRORS-AND-EDGE-CASES.md` | HTTP-200 envelope taxonomy (E1..E33 + EX), stream propagation/reconnect/filter/caps, retry, races, edges (incl. SSE gap/orphan/revoke, AI selection edges — existing codes only) |
+| `07-BEFORE-AFTER.md` | BEFORE (empty) vs AFTER per change incl. decisions recorded per change (Change 11 = SSE migration, Change 12 = server-side paging, Change 13 = test strategy + A4 fixed, Change 14 = spec-code sync remediation round 10, Change 15 = upload rule 50 MB client-side only, Pembaruan 2026-10-11, Change 16 = project structure decisions 33–37, Change 17 = spec↔code audit + total antd migration decisions 38–45, Change 18 = consistency audit round 12 + antd notification decisions 46–50, Change 19 = audit-§4 closure decisions 51–72, Pembaruan 2026-11-18 = rename penuh ke model School, Change 20 = AI-assisted mission selection decisions 76–86) |
+| `08-ACCEPTANCE-CRITERIA.md` | testable Given/When/Then (all 200-envelope assertions + SSE realtime + paging blocks + AI mission selection + test strategy acceptance criteria) |
+| `SPEC-INDEX.md` | document index, locked user decisions 1–86 (incl. project-structure decisions 33–37 + audit & antd-migration decisions 38–45 + consistency/notification decisions 46–50 + audit-§4 closure decisions 51–72 + consent-after-close 74 + report-content-after-close 75 + AI-assisted mission selection 76–86), implementation notes |
+| `../superpowers/specs/2026-11-29-ai-mission-selection-design.md` | design for F-18 / FL-18 / Change 20: 11 locked decisions (76–86), `POST P/missions/suggest` contract, strict-parse → shared replace-set → dual publish, Mermaid flow, tests |
 
 ## [PEMBARUAN 2026-10-11] Ketentuan Upload Baru — indeks pembaruan (decision 32)
 
@@ -311,10 +318,11 @@ Letak pembaruan di tiap berkas:
     audit remediation K7): `GET /api/dashboard/school-summary` [SA-only]
     returns `{data:{schools:[{school_id,school_name,is_active,children,sessions_open,sessions_finished,reports_issued}]}}`
     ordered `id ASC`; every number belongs to ONE school row — NO
-    cross-school mixed aggregate anywhere; `reports_issued` = narratives +
-    public_links kind=REPORT (08 definition); FE renders a per-school
-    summary table on the SA dashboard, refetched on `stats.changed` (no
-    new SSE event).
+    cross-school mixed aggregate anywhere; `reports_issued` = DISTINCT
+    report cards (one per session/topic/child with a narrative or an active
+    REPORT link — same as the overview, unified 2026-12-02); FE renders a
+    per-school summary table on the SA dashboard, refetched on
+    `stats.changed` (no new SSE event).
 30. AI narrative output stored AS-IS (user-confirmed 2026-10-11): the ≤50-word
     ID paragraph is guaranteed via prompt instruction only
     (`prompts/system.md`); NO programmatic word-truncation or language check
@@ -540,8 +548,9 @@ Letak pembaruan di tiap berkas:
 68. Membership-first uniform gate order (item 18): per-child P ops
     check MEMBERSHIP first (non-member → 200 `NOT_FOUND` regardless of
     payload validity), then body VALIDATION, then state gates; consent
-    send: membership → state (non-member in FINISHED → `NOT_FOUND`).
-    Location: `06§5`. Code reorder task.
+    send: membership → child-active → send (no session-status gate;
+    non-member in any status → `NOT_FOUND`). Location: `06§5`. Code
+    reorder task. Superseded example by decision 74 (FINISHED).
 69. gofmt the 5 files (item 19): run `gofmt` on the 5 unformatted
     backend test files (auth_extra, consents_extra, infra_extra,
     misc_extra, reports_extra) — formatting only, no behavior change;
@@ -576,6 +585,77 @@ Letak pembaruan di tiap berkas:
     (the delete dialog lists the affected non-draft sessions as a warning).
     Session metadata edits remain DRAFT-only (200 `SESSION_LOCKED` after).
 
+## User decisions locked (2026-11-28 — consent after close, decision 74)
+
+74. Consent SEND is allowed in every session status (DRAFT, OPENED,
+    FINISHED), not only DRAFT/OPENED. `POST .../send-consent` (single and
+    batch) no longer answers `SESSION_LOCKED` on FINISHED: with no row or a
+    PENDING row the link is created/reused and WhatsApp is sent; with an
+    already-decided row the answer is 200 `{token, decision, resent:false}`
+    and no WhatsApp is re-sent. Precedence flips to "decided wins over
+    status" — a decided link on FINISHED answers `{resent:false}`, never
+    `SESSION_LOCKED`. Only the responder's decision closes a row; session
+    status never does. Parent respond is unchanged (no status gate, token
+    NO EXPIRY). Rationale: closing a session must not prevent a parent from
+    being asked for — or reminded of — an outstanding consent, while a
+    recorded decision is permanent and must never trigger a re-send.
+    Supersedes the DRAFT/OPENED-only rule in `03 F-10`, `02§route table`,
+    `04 FL-11`; see also `06§5` (gate order) and `08`.
+
+## User decisions locked (2026-11-28 — report content after close, decision 75)
+
+75. Report content outlives the session close: `POST P/narrative` (AI
+    generate/regenerate), `PATCH P/narrative` (manual edit) and
+    `PUT P/missions` (pick replace-set) are writable in **OPENED and
+    FINISHED**; DRAFT answers 200 `SESSION_LOCKED`. Both the pre-read and
+    the in-Tx `FOR UPDATE` status re-read apply the same rule, so a status
+    leaving the writable set still rolls the write back (no half-written
+    narrative or pick set). Realtime is unchanged (`narrative.changed` +
+    public `report.changed`; `mission-pick.changed` + public
+    `report.changed`) and the report stays LIVE: a closed session can still
+    change what an already-sent link shows. Assessment PUT remains
+    OPENED-only; copy-data into a FINISHED target stays entirely blocked
+    (decision 21); roster and session-metadata rules are unchanged
+    (decision 73). Supersedes the "guards (same as assessment)" wording in
+    `04 FL-12` and the `SESSION_LOCKED`-on-FINISHED mission reading in `07`;
+    see `02§route table`, `03 F-11/F-12`, `06§1` (E10) and `08`.
+
+## User decisions locked (2026-11-29 — AI-assisted mission selection, decisions 76–86)
+
+76. On the report page for one child in one session topic, an explicit
+    action asks Gemini to select up to 4 missions; the endpoint is
+    non-streaming.
+77. `POST /api/sessions/:sid/topics/:stid/children/:cid/missions/suggest`
+    with Bearer + `X-School-ID` + `X-Idempotency-Key`; no body fields
+    (client sends `{}`).
+78. Candidates are missions of the session's CURRENT program AND linked to
+    the session topic's master topic (intersection, school-scoped).
+79. AI context = program name, topic name, child name + age, per-activity
+    context from the existing 1–4 star values as BB/MB/BSH/BSB levels, and
+    every candidate ID + name.
+80. AI output is a strict JSON array `[{"id":12,"probability":85},...]`;
+    `probability` is an independent integer 0–100, at most 4 entries, no
+    prose or markdown fence.
+81. Server validates IDs against candidates, dedupes, sorts by probability
+    DESC then mission_id ASC, truncates to 4, and resolves live names.
+82. Auto-save uses the same replace-set Tx as `PUT P/missions` (OPENED and
+    FINISHED only; DRAFT → 200 `SESSION_LOCKED`); an AI failure never
+    writes.
+83. A modal shows each selected mission name + probability %, and the picks
+    remain editable through the ordinary picker.
+84. Prompts move to `prompts/narrative/{system,user}.md` and new
+    `prompts/mission-selection/{system,user}.md`; no inlined prompt text.
+85. Success is 200
+    `{data:{missions:[{mission_id,name,probability}],model:string|null,generated_at:string}}`,
+    with ≤4 missions sorted probability DESC then mission_id ASC.
+86. Only existing codes are used (`VALIDATION`, `NOT_FOUND`, `NOT_OWNER`,
+    `SESSION_LOCKED`, `CHILD_INACTIVE`, `AI_FAILED`, `MISSION_LIMIT`,
+    `DB_UNAVAILABLE`); an empty candidate bank deliberately reuses
+    `VALIDATION`, AI failures keep old picks, and after commit the existing
+    `mission-pick.changed` + public `report.changed` pair is published —
+    no new error code and no new SSE event name. Full design:
+    `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## Implementation notes
 
 - Read `01-TECHSTACK.md` first for verbatim API names; `02§2b` for the
@@ -595,7 +675,7 @@ Letak pembaruan di tiap berkas:
 
 ## Unresolved decisions
 
-None blocking among locked spec decisions (1–73). Audit §4 is CLOSED
+None blocking among locked spec decisions (1–86). Audit §4 is CLOSED
 (decisions 51–72, 2026-10-12 — former decision 49 bookkeeping
 superseded). Open VERIFICATION items (decision 72): full frontend
 coverage run + live Docker compose boot — pending dedicated sessions.

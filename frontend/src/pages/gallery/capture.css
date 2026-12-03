@@ -448,3 +448,21 @@
     height: 56px;
   }
 }
+
+/* ---------- shared touch targets (viewport or coarse pointer) ---------- */
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-camera__resume,
+  .kv-camera__frame-chip,
+  .kv-camera__denied-actions .ant-btn.ant-btn-sm,
+  .kv-camera__panel .ant-btn.ant-btn-sm,
+  .kv-camera__review-actions .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .kv-camera__control .ant-segmented-item {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

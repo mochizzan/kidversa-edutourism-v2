@@ -625,8 +625,8 @@ func TestCaxSendConsentValidatesBeforeAnyWrite(t *testing.T) {
 }
 
 // TestCaxSendConsentGateFailures: the in-transaction gates — unknown
-// session, membership, child row, inactive child, FINISHED precedence —
-// each answer its code and record/release the claim correctly.
+// session, membership, child row, inactive child — each answer its code and
+// record/release the claim correctly. Session status is not a gate.
 func TestCaxSendConsentGateFailures(t *testing.T) {
 	const route = "POST " + consentSendPath
 	auth := func(t *testing.T, s *Server, mock sqlmock.Sqlmock) map[string]string {
@@ -735,7 +735,7 @@ func TestCaxSendConsentGateFailures(t *testing.T) {
 		res := jsonReq(t, app, "POST", consentSendPath, nil, h)
 		requireErrEnvelope(t, res, CodeChildInactive)
 	})
-	t.Run("finished session is locked even before the consent row is read", func(t *testing.T) {
+	t.Run("finished session still creates the link and sends WA", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		stub, waURL := startWAStub(t, 200)
@@ -743,10 +743,40 @@ func TestCaxSendConsentGateFailures(t *testing.T) {
 		h := auth(t, s, mock)
 		CaxIdem(mock, route, "cax-gate")
 		CaxSendGatesOpenFINISHED(mock)
+		mock.ExpectQuery(q("SELECT id, token, status FROM consent_links")).
+			WithArgs(int64(2), int64(30)).WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(q("INSERT INTO consent_links")).
+			WithArgs(int64(1), int64(2), int64(30), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(8, 1))
+		mock.ExpectExec(q("INSERT INTO wa_outbox")).
+			WillReturnResult(sqlmock.NewResult(1, 1))
 		CaxRecord(mock, route, "cax-gate")
 		res := jsonReq(t, app, "POST", consentSendPath, nil, h)
-		requireErrEnvelope(t, res, CodeSessionLocked)
-		require.Zero(t, stub.calls.Load(), "a locked session never reaches WA")
+		data := requireDataEnvelope(t, res).(map[string]any)
+		require.Regexp(t, `^[0-9a-f]{64}$`, data["token"], "fresh CHAR(64) token")
+		require.Equal(t, "PENDING", data["decision"])
+		require.Equal(t, false, data["resent"])
+		require.EqualValues(t, 1, stub.calls.Load(), "FINISHED still reaches WA")
+	})
+	t.Run("finished session with a decided link skips WA", func(t *testing.T) {
+		s, mock := newTestServer(t)
+		app := newTestApp(t, s)
+		stub, waURL := startWAStub(t, 200)
+		s.cfg.OpenwaBaseURL = waURL
+		h := auth(t, s, mock)
+		CaxIdem(mock, route, "cax-gate")
+		CaxSendGatesOpenFINISHED(mock)
+		mock.ExpectQuery(q("SELECT id, token, status FROM consent_links")).
+			WithArgs(int64(2), int64(30)).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "token", "status"}).
+				AddRow(7, "tok-decided", "SETUJU"))
+		CaxRecord(mock, route, "cax-gate")
+		res := jsonReq(t, app, "POST", consentSendPath, nil, h)
+		data := requireDataEnvelope(t, res).(map[string]any)
+		require.Equal(t, "tok-decided", data["token"])
+		require.Equal(t, "SETUJU", data["decision"])
+		require.Equal(t, false, data["resent"])
+		require.Zero(t, stub.calls.Load(), "a decided link never re-sends WA")
 	})
 }
 

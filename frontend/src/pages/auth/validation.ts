@@ -13,7 +13,7 @@
  * translate at render time; `lib/validation` `toRule` adapts a check into an
  * antd Form rule.
  */
-import { MAX_PERSON_NAME, normalizeWa, type Check } from '../../lib/validation'
+import { MAX_PERSON_NAME, MAX_RESET_CODE, normalizeWa, type Check } from '../../lib/validation'
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 
@@ -43,8 +43,13 @@ export const checkPassword: Check = (value) => {
   return null
 }
 
-export const checkCode: Check = (value) =>
-  value.trim() === '' ? 'validation.required' : null
+/** The code is eight characters; empty middle boxes are whitespace internally. */
+export const checkCode: Check = (value) => {
+  const code = value.replace(/\s/g, '')
+  if (code === '') return 'validation.required'
+  if (code.length !== MAX_RESET_CODE) return 'validation.codeLength'
+  return null
+}
 
 /** Classifies normalizeWa's null into required / bad-format / bad-prefix keys. */
 export const checkWa: Check = (value) => {

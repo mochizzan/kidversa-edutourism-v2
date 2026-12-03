@@ -603,7 +603,7 @@ describe('session detail copy-data queue', () => {
     // ChildPicker in the member modal.
     const picker = modal.querySelector('.ant-select .ant-select-selection-search-input') as HTMLElement
     await openDropdown(picker)
-    await chooseOption('Citra Ayu · SD Cendekia')
+    await chooseOption('Citra Ayu')
     await user.keyboard('{Escape}')
     await user.click(within(modal).getByRole('button', { name: 'Tambah anggota' }))
 

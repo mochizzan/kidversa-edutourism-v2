@@ -49,6 +49,7 @@ import {
   useTopicOptions,
   type NameOption,
 } from '../masters/shared'
+import '../admin/admin.css'
 
 interface Activity {
   id: number

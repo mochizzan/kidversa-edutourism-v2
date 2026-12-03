@@ -103,8 +103,9 @@ describe('login footer links', () => {
 
     await user.click(await screen.findByRole('link', { name: 'Lupa kata sandi?' }))
 
-    await screen.findByRole('heading', { name: 'Lupa kata sandi' })
+    await screen.findByRole('heading', { name: 'Atur ulang kata sandi' })
     expect(screen.queryByRole('button', { name: 'Masuk' })).toBeNull() // login form gone
+    expect(await screen.findByLabelText('Email akun')).toBeInTheDocument() // wizard step 1
   })
 
   it('routes "Daftar" to the register page', async () => {

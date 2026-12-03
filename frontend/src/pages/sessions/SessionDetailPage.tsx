@@ -222,7 +222,7 @@ export default function SessionDetailPage() {
                 <PictureOutlined aria-hidden="true" />
                 <span>{t('reports.openGallery')}</span>
               </Link>
-              <Link className="kv-session-link" to={`/sessions/${sid}/reports/topics`}>
+              <Link className="kv-session-link" to={`/reports/${sid}/topics`}>
                 <FileTextOutlined aria-hidden="true" />
                 <span>{t('reports.openReport')}</span>
               </Link>

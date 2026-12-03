@@ -1447,9 +1447,10 @@ func TestAsxIdParamMissingRouteParamWritesNotFound(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestAsxNewServerFailsLoudOnMissingAssets walks NewServer's asset ladder —
-// prompts/system.md → prompts/user.md → templates/wa_report.md →
-// templates/wa_consent.md — proving construction aborts with the missing
-// path in the error instead of booting a broken server.
+// prompts/narrative/system.md → prompts/narrative/user.md →
+// prompts/mission-selection/system.md → prompts/mission-selection/user.md →
+// templates/wa_report.md → templates/wa_consent.md — proving construction
+// aborts with the missing path in the error instead of booting a broken server.
 func TestAsxNewServerFailsLoudOnMissingAssets(t *testing.T) {
 	db, _, err := sqlmock.New()
 	require.NoError(t, err)
@@ -1473,12 +1474,24 @@ func TestAsxNewServerFailsLoudOnMissingAssets(t *testing.T) {
 		assets  []string
 		missing string
 	}{
-		{"system prompt missing", nil, "prompts/system.md"},
-		{"user prompt missing", []string{"prompts/system.md"}, "prompts/user.md"},
+		{"narrative system prompt missing", nil, "prompts/narrative/system.md"},
+		{"narrative user prompt missing",
+			[]string{"prompts/narrative/system.md"}, "prompts/narrative/user.md"},
+		{"mission system prompt missing",
+			[]string{"prompts/narrative/system.md", "prompts/narrative/user.md"},
+			"prompts/mission-selection/system.md"},
+		{"mission user prompt missing",
+			[]string{"prompts/narrative/system.md", "prompts/narrative/user.md",
+				"prompts/mission-selection/system.md"},
+			"prompts/mission-selection/user.md"},
 		{"report template missing",
-			[]string{"prompts/system.md", "prompts/user.md"}, "templates/wa_report.md"},
+			[]string{"prompts/narrative/system.md", "prompts/narrative/user.md",
+				"prompts/mission-selection/system.md", "prompts/mission-selection/user.md"},
+			"templates/wa_report.md"},
 		{"consent template missing",
-			[]string{"prompts/system.md", "prompts/user.md", "templates/wa_report.md"},
+			[]string{"prompts/narrative/system.md", "prompts/narrative/user.md",
+				"prompts/mission-selection/system.md", "prompts/mission-selection/user.md",
+				"templates/wa_report.md"},
 			"templates/wa_consent.md"},
 	}
 	for _, tc := range cases {

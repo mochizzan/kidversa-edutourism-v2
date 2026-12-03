@@ -1,0 +1,44 @@
+/*
+ * Focused single-child report page layout (F-12 / FL-13).
+ *
+ * The two editors are their own cards (including their inline bottom margin),
+ * so this file only arranges them: a calm reading column, a 2fr/1fr pairing on
+ * wide viewports, and a single column everywhere else. All spacing uses the
+ * existing --kv-space tokens; no new colours, shadows or radii are introduced.
+ */
+
+/* Keep cards inside a comfortable measure on large monitors. The sheet is a
+   fixed 210mm (~794px) page, so this still leaves room for the mat around it. */
+.kv-report {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+}
+
+.kv-report__forms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+/* min-width:0 lets the narrative textarea shrink with its column instead of
+   forcing the grid track wider than the mat. */
+.kv-report__forms > * {
+  min-width: 0;
+}
+
+/* Only the widest viewports get the side-by-side pair. Below this the rail is
+   still visible at times, so stacking keeps each editor at a readable width. */
+@media (min-width: 1200px) {
+  .kv-report__forms {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    column-gap: var(--kv-space-4);
+    align-items: start;
+  }
+}
+
+/* The cards already carry marginBottom: 16, which is the gap below the forms
+   row; this closes the gap between the preview frame and the links card. */
+.kv-report__preview {
+  margin-bottom: var(--kv-space-4);
+}

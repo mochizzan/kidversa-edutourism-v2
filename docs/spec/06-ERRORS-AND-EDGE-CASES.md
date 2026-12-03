@@ -2,6 +2,14 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: edge cases untuk F-18 (keputusan 76–86) ditambahkan di
+> §5 memakai **kode yang sudah ada saja** — TANPA kode error baru. Bank
+> kandidat kosong sengaja memakai `VALIDATION`; kegagalan AI menyimpan
+> pilihan lama. Rincian:
+> `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
 
 > Penanda pembaruan: hasil audit 5 dimensi paralel (scope & acceptance,
@@ -66,7 +74,7 @@ All rows: HTTP 200 (except INTERNAL → 500).
 | E7 | SCHOOL_MISMATCH | `X-School-ID` ≠ JWT claim for a NON-SA member (tampered/forged header) or a malformed header; SA with a valid school header is always accepted (switcher semantics) — SA to an inactive/deleted school → 200 SCHOOL_INACTIVE | "school changed, reloading" | SA: client reloads context + re-switch; non-SA: client clears to own school from JWT claim; both logged as auth-anomaly |
 | E8 | FORBIDDEN_ROLE | wrong role for endpoint (incl. FAS consent-send, FAS children mutate, non-SA school admin) | "no access" | switch account / hide button |
 | E9 | NOT_OWNER | facilitator touches foreign group/child | thumbnail only | open own group |
-| E10 | SESSION_LOCKED | wrong-STATE call by a single writer (stars/notes write on Draft or Finished; session metadata write outside Draft; snapshot/program write in any status; DELETE on Opened; close-on-Draft) — decided by a status RE-READ after the guarded UPDATE hits 0 (expected≠current and no rival transition: current state itself forbids the op) | read-only notice | open/close in the allowed state first |
+| E10 | SESSION_LOCKED | wrong-STATE call by a single writer (stars/notes write on Draft or Finished; narrative POST/PATCH and mission PUT on Draft — report content is writable on Opened and Finished, decision 75; session metadata write outside Draft; snapshot/program write in any status; DELETE on Opened; close-on-Draft) — decided by a status RE-READ after the guarded UPDATE hits 0 (expected≠current and no rival transition: current state itself forbids the op) | read-only notice | open/close in the allowed state first |
 | E11 | STATE_CONFLICT | concurrent status transition lost (guarded `UPDATE…WHERE status` hit 0 AND re-read shows status already moved to the wanted-or-beyond state by a rival) — decided by the same re-read (rival won the race) | "changed elsewhere, reloaded" | reload session |
 | E12 | CHILD_DUPLICATE | child in 2 groups same session | blocked with names | remove from one |
 | E13 | PROGRAM_INCOMPLETE | program w/o topics/activities into session | blocked with reason | complete master |
@@ -288,8 +296,8 @@ connection state is reported inside `data`.
   first (non-member → 200 `NOT_FOUND` regardless of payload validity —
   uniform no-leak), then body VALIDATION (invalid → 200 `VALIDATION`),
   then state gates (SESSION_LOCKED etc.); consent send: membership →
-  state (non-member in FINISHED session → 200 `NOT_FOUND`, not
-  `SESSION_LOCKED`).
+  child-active → send (no session-status gate; non-member in any status,
+  including FINISHED → 200 `NOT_FOUND`).
 - Post-Draft roster freeze (decision 73): group create/delete and member
   add/remove on OPENED/FINISHED → 200 `SESSION_ROSTER_LOCKED`; rename +
   facilitator replacement stay legal in every status, but `facilitator_id:0`
@@ -352,3 +360,27 @@ connection state is reported inside `data`.
   ONLY — never per-file mime/size validation, which is client-side per
   Pembaruan 2026-10-11; the app ErrorHandler maps the 413 to a
   `VALIDATION` envelope, never a raw 413/500).
+- AI mission selection (`POST P/missions/suggest`, F-18 — existing codes
+  ONLY, no new taxonomy row): zero candidates (no mission of the CURRENT
+  program linked to the topic's master topic) → 200 `VALIDATION`
+  (**deliberate reuse**, no new code; no Gemini call, no write, no publish).
+- Malformed LLM output — prose, markdown fence, non-array, wrong key/types,
+  or probability non-integer / <0 / >100 — → 200 `AI_FAILED` under the
+  strict parse; old picks are kept and nothing is published. Gemini
+  down/timeout/limit → the same 200 `AI_FAILED` with old picks kept
+  (manual retry is a new request).
+- Unknown mission IDs in the AI array are dropped during validation against
+  the candidate set; a mix of valid + unknown saves only the valid subset,
+  and all-unknown → 200 `VALIDATION`. Duplicates are deduped before the
+  ≤4 cap. More than 4 returned entries is NOT `MISSION_LIMIT`: sort by
+  probability DESC then mission_id ASC and truncate to 4 (`MISSION_LIMIT`
+  stays the manual 5th-pick code for `PUT P/missions`).
+- DRAFT session on the suggest route (pre-read or in-Tx `FOR UPDATE`
+  re-read) → 200 `SESSION_LOCKED` with no write; OPENED/FINISHED allowed
+  (decision 75). Inactive child → 200 `CHILD_INACTIVE`; non-member child /
+  wrong topic link → 200 `NOT_FOUND`; FAS foreign child → 200 `NOT_OWNER`
+  (membership gate runs first, 06§5 decision 68). DB failure in the
+  candidate query or replace-set Tx → 200 `DB_UNAVAILABLE`, no partial
+  pick set. Every failure leaves the previous picks untouched; only a
+  committed replace-set publishes `mission-pick.changed` + public
+  `report.changed` (no new SSE event name).

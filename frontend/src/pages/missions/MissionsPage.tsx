@@ -52,6 +52,7 @@ import {
   useTopicOptions,
   type NameOption,
 } from '../masters/shared'
+import '../admin/admin.css'
 
 interface MissionTopic {
   topic_id: number

@@ -1,5 +1,5 @@
 /**
- * `/sessions/:sid/reports/topics` (REQ9): topic picker — the reports flow is
+ * `/reports/:sid/topics` (REQ9): topic picker — the reports flow is
  * session → topics → participants (`ReportsParticipantsPage`) → the focused
  * report page. The source is `useSessionDetail(sid)` → `detail.topics`; each
  * topic row opens its participant table.
@@ -68,7 +68,7 @@ export default function ReportsTopicsPage() {
           <RowAction
             label={t('reports.openTopic')}
             icon={<RightOutlined />}
-            onClick={() => navigate(`/sessions/${sid}/reports/topics/${topic.stid}`)}
+            onClick={() => navigate(`/reports/${sid}/topics/${topic.stid}`)}
           />
         </RowActions>
       ),

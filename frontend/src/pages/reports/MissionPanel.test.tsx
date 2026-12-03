@@ -13,7 +13,7 @@ import MissionPanel from './MissionPanel'
 import { emitSignal } from '../../lib/stream'
 import { renderApp } from '../../test/render'
 import { server } from '../../test/setup'
-import { ok, paged } from '../../test/handlers'
+import { fail, ok, paged } from '../../test/handlers'
 
 const P = '/api/sessions/1/topics/3/children/2'
 
@@ -33,6 +33,29 @@ function bankHandler(rows = BANK) {
   })
 }
 
+/** Frozen `POST P/missions/suggest` success envelope (backend auto-saves). */
+const SUGGEST_RESULT = {
+  missions: [
+    { mission_id: 51, name: 'Misi AI Satu', probability: 85 },
+    { mission_id: 52, name: 'Misi AI Dua', probability: 60 },
+  ],
+  model: 'gemini-3.5-flash',
+  generated_at: '2026-11-29T10:00:00Z',
+}
+
+function suggestHandler(
+  result: unknown = SUGGEST_RESULT,
+  seen?: { path?: string; body?: unknown },
+) {
+  return http.post(`${P}/missions/suggest`, async ({ request }) => {
+    if (seen) {
+      seen.path = new URL(request.url).pathname
+      seen.body = await request.json()
+    }
+    return ok(result)
+  })
+}
+
 describe('mission panel', () => {
   it('shows the empty state until missions are picked', async () => {
     server.use(http.get(`${P}/missions`, () => ok([])))
@@ -49,6 +72,35 @@ describe('mission panel', () => {
 
     await screen.findByText('Misi Alpha')
     expect(screen.queryByText(/Body alpha/)).toBeNull()
+  })
+
+  it('summarises the selected count and numbers picks in report order', async () => {
+    server.use(
+      http.get(`${P}/missions`, () =>
+        ok([
+          { mission_id: 21, name: 'Misi Alpha' },
+          { mission_id: 22, name: 'Misi Beta' },
+        ]),
+      ),
+    )
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+
+    const count = await screen.findByText('2/4')
+    expect(count).toHaveAttribute('aria-live', 'polite')
+    const list = screen.getByRole('list', { name: 'Misi' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getAllByText(/^\d+$/).map((node) => node.textContent)).toEqual(['1', '2'])
+  })
+
+  it('ties the empty state to the edit action for assistive tech', async () => {
+    server.use(http.get(`${P}/missions`, () => ok([])))
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+
+    await screen.findByText('Belum ada misi terpilih.')
+    expect(screen.getByRole('button', { name: 'Ubah pilihan' })).toHaveAttribute(
+      'aria-describedby',
+      'kv-mission-empty',
+    )
   })
 
   it('saves a ≤4 selection via the replace-set PUT and refetches', async () => {
@@ -273,5 +325,120 @@ describe('mission panel', () => {
     act(() => emitSignal('mission.changed', { rev: 3 }))
     await act(async () => Promise.resolve())
     expect(bankCalls).toBe(2)
+  })
+
+  it('suggest posts {} to /missions/suggest, shows names + percentages and refetches saved picks', async () => {
+    const seen: { path?: string; body?: unknown } = {}
+    let picks = [{ mission_id: 1, name: 'Misi Satu' }]
+    let picksCalls = 0
+    let putCalls = 0
+    server.use(
+      http.get(`${P}/missions`, () => {
+        picksCalls += 1
+        return ok(picks)
+      }),
+      http.post(`${P}/missions/suggest`, async ({ request }) => {
+        seen.path = new URL(request.url).pathname
+        seen.body = await request.json()
+        // The backend has already saved the suggestions before answering.
+        picks = [
+          { mission_id: 51, name: 'Misi AI Satu' },
+          { mission_id: 52, name: 'Misi AI Dua' },
+        ]
+        return ok(SUGGEST_RESULT)
+      }),
+      http.put(`${P}/missions`, () => {
+        putCalls += 1
+        return ok({})
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+
+    await screen.findByText('Misi Satu')
+    expect(picksCalls).toBe(1)
+    await user.click(screen.getByRole('button', { name: 'Pilih dengan AI' }))
+
+    const modal = await screen.findByRole('dialog')
+    expect(seen.path).toBe(`${P}/missions/suggest`)
+    expect(seen.body).toEqual({})
+    expect(within(modal).getByText('Misi AI Satu')).toBeInTheDocument()
+    expect(within(modal).getByText('Misi AI Dua')).toBeInTheDocument()
+    expect(within(modal).getByText('85%')).toBeInTheDocument()
+    expect(within(modal).getByText('60%')).toBeInTheDocument()
+
+    // Own-200 refetch updates the card; no client-side replace-set PUT.
+    await waitFor(() => expect(picksCalls).toBe(2))
+    const card = screen.getByRole('heading', { name: 'Misi' }).closest('.ant-card') as HTMLElement
+    expect(within(card).getByText('Misi AI Satu')).toBeInTheDocument()
+    expect(within(card).getByText('Misi AI Dua')).toBeInTheDocument()
+    expect(putCalls).toBe(0)
+  })
+
+  it('disables the AI action and announces loading while the call is in flight', async () => {
+    const gate = Promise.withResolvers<Response>()
+    server.use(
+      http.get(`${P}/missions`, () => ok([])),
+      http.post(`${P}/missions/suggest`, () => gate.promise),
+    )
+    const user = userEvent.setup()
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+    await screen.findByText('Belum ada misi terpilih.')
+
+    const aiButton = screen.getByRole('button', { name: 'Pilih dengan AI' })
+    await user.click(aiButton)
+    await waitFor(() => expect(aiButton).toBeDisabled())
+    expect(screen.getByText('Menyusun rekomendasi…')).toBeInTheDocument()
+
+    gate.resolve(ok(SUGGEST_RESULT))
+    await waitFor(() => expect(aiButton).toBeEnabled())
+    await screen.findByRole('dialog')
+  })
+
+  it('AI_FAILED renders a translated error alert and no results dialog', async () => {
+    server.use(
+      http.get(`${P}/missions`, () => ok([])),
+      http.post(`${P}/missions/suggest`, () => fail('AI_FAILED')),
+    )
+    const user = userEvent.setup()
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+    await screen.findByText('Belum ada misi terpilih.')
+
+    await user.click(screen.getByRole('button', { name: 'Pilih dengan AI' }))
+    await screen.findByText('AI gagal membuat narasi. Coba lagi.')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('branches on the error envelope code even when the HTTP status is not 200', async () => {
+    server.use(
+      http.get(`${P}/missions`, () => ok([])),
+      http.post(`${P}/missions/suggest`, () =>
+        HttpResponse.json(
+          { error: { code: 'SESSION_LOCKED', message: 'locked' } },
+          { status: 403 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+    await screen.findByText('Belum ada misi terpilih.')
+
+    await user.click(screen.getByRole('button', { name: 'Pilih dengan AI' }))
+    await screen.findByText('Sesi terkunci untuk perubahan ini.')
+  })
+
+  it('an empty AI result shows the empty message instead of a list', async () => {
+    server.use(
+      http.get(`${P}/missions`, () => ok([])),
+      suggestHandler({ missions: [], model: null, generated_at: '2026-11-29T10:00:00Z' }),
+    )
+    const user = userEvent.setup()
+    renderApp(<MissionPanel prefix={P} masterTopicId={9} />)
+    await screen.findByText('Belum ada misi terpilih.')
+
+    await user.click(screen.getByRole('button', { name: 'Pilih dengan AI' }))
+    const modal = await screen.findByRole('dialog')
+    expect(within(modal).getByText('AI tidak merekomendasikan misi.')).toBeInTheDocument()
+    expect(within(modal).queryByRole('list')).toBeNull()
   })
 })

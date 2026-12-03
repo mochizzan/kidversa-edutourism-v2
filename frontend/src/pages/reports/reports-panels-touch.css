@@ -1,0 +1,81 @@
+/*
+ * Page-local touch rules for the report panels.
+ *
+ * Table ↔ record-card responsiveness belongs to DataTable/RecordList; these
+ * rules only enlarge the small controls owned by the panels themselves and
+ * stack their headers on narrow screens. Only existing --kv-* tokens and the
+ * 4px spacing rhythm are used.
+ */
+
+/* ---------- small viewports: stack panel chrome ---------- */
+@media (max-width: 768px) {
+  .kv-batch-send .kv-report-panel__head,
+  .kv-links-panel .kv-report-panel__head,
+  .kv-narrative-panel .kv-report-panel__head,
+  .kv-mission-panel .kv-report-panel__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .kv-batch-send .kv-batch-send__toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-batch-send .kv-batch-send__toolbar .ant-space-item,
+  .kv-batch-send .kv-batch-send__toolbar .ant-btn,
+  .kv-batch-send .kv-actions-menu .ant-btn,
+  .kv-batch-send .kv-batch-send__toolbar .ant-select {
+    width: 100%;
+  }
+}
+
+/* ---------- touch: 44px hit areas for page-local controls ---------- */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-report-panel .ant-btn.ant-btn-sm,
+  .kv-batch-send .kv-batch-send__toolbar .ant-btn,
+  .kv-batch-send .kv-actions-menu .ant-btn,
+  .kv-batch-send .kv-batch-send__toolbar .ant-select-selector,
+  .kv-links-panel .ant-list-item-action .ant-btn,
+  .kv-narrative-panel .ant-btn,
+  .kv-mission-panel .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Revoke / regenerate / copy keep their text labels; they just gain room. */
+  .kv-report-panel .ant-btn.ant-btn-sm,
+  .kv-links-panel .ant-list-item-action .ant-btn {
+    padding-inline: var(--kv-space-2);
+  }
+
+  /* The batch result's copy-URL RowActions live inside the status cell
+     render, NOT in an `actions` column. Descendant selectors cover both the
+     table and the shared record-card renderer without touching either column
+     definition or the rowSelection contract. */
+  .kv-batch-send .ant-table-cell .kv-row-action.ant-btn,
+  .kv-batch-send .kv-record-card .kv-record-card__facts .kv-row-action.ant-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Mission picker checkboxes sit inside a modal list. */
+  .kv-mission-panel .ant-modal .ant-checkbox-wrapper {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* The AI result modal is portaled outside the card, so its Close control
+     needs its own touch target via the modal class. */
+  .kv-mission-ai-modal .kv-mission-ai__actions .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

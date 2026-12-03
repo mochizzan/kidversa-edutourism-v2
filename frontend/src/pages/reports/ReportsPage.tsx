@@ -1,6 +1,6 @@
 /**
  * Focused single-child report page
- * `/sessions/:sid/reports/topics/:stid/children/:cid` (F-12 / FL-13).
+ * `/reports/:sid/topics/:stid/children/:cid` (F-12 / FL-13).
  *
  * The reports flow is session → topic → participant table
  * (`ReportsParticipantsPage`) → this page. Submission lives on the
@@ -14,9 +14,9 @@
  * SSE: assessment/copy → readiness+report; narrative/mission-pick/photo →
  * report; report-link → links; readiness.changed renders the gate directly.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Flex, List, Space, Spin, Typography } from 'antd'
-import { ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons'
+import { useCallback, useEffect, useState } from 'react'
+import { Alert, Button, Card, List, Space, Spin, Typography } from 'antd'
+import { ArrowLeftOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import PageHeader from '../../components/PageHeader'
@@ -27,19 +27,14 @@ import { useCrumbName } from '../../lib/crumbs'
 import { useErrorToast } from '../../lib/errors'
 import { useEventRefetch } from '../../lib/list'
 import { registerSignal } from '../../lib/stream'
-import ReportView from '../../report/ReportView'
-import { exportReport } from '../../report/export'
+import ReportPreview from '../../report/ReportPreview'
 import type { ReportData } from '../../report/types'
 import { pPrefix, type PublicLink, type Readiness } from '../../lib/session-contracts'
 import { useSessionDetail } from '../sessions/shared'
 import LinksPanel from './LinksPanel'
 import MissionPanel from './MissionPanel'
 import NarrativePanel from './NarrativePanel'
-
-/** CSS 1mm = 96/25.4px — matches the fixed 210×297mm page box exactly. */
-const MM = 96 / 25.4
-const PAGE_W = 210 * MM
-const PAGE_H = 297 * MM
+import './reports-page.css'
 
 export default function ReportsPage() {
   const { t } = useTranslation('session')
@@ -135,19 +130,6 @@ export default function ReportsPage() {
     if (deleted) navigate('/reports', { replace: true })
   }, [deleted, navigate])
 
-  // Screen preview: scale the fixed A4 node to the available width (aspect kept).
-  const boxRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
-  useLayoutEffect(() => {
-    const box = boxRef.current
-    if (!box) return
-    const update = () => setScale(Math.min(1, box.clientWidth / PAGE_W))
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [report])
-
   if (detailError) {
     return (
       <>
@@ -171,8 +153,8 @@ export default function ReportsPage() {
   const childName = members.find((member) => member.child_id === cid)?.name ?? ''
   const errorText = (value: unknown) => tc(`errors.${errorCode(value)}`)
 
-  const backToTopics = () => navigate(`/sessions/${sid}/reports/topics`)
-  const backToParticipants = () => navigate(`/sessions/${sid}/reports/topics/${stid}`)
+  const backToTopics = () => navigate(`/reports/${sid}/topics`)
+  const backToParticipants = () => navigate(`/reports/${sid}/topics/${stid}`)
 
   if (!topic || !prefix) {
     return (
@@ -188,16 +170,8 @@ export default function ReportsPage() {
     )
   }
 
-  const runExport = (kind: 'png' | 'pdf') => {
-    exportReport(kind, {
-      childName,
-      topicName: topic.name,
-      sessionDate: detail.session.date,
-    }).catch(toast)
-  }
-
   return (
-    <>
+    <div className="kv-report">
       <PageHeader
         title={childName || t('reports.title')}
         description={
@@ -253,74 +227,46 @@ export default function ReportsPage() {
         />
       ) : null}
 
-      <NarrativePanel prefix={prefix} />
-      <MissionPanel prefix={prefix} masterTopicId={topic.topic_id} />
+      {/* The panels own their cards (and their inline bottom margin); this grid
+          only arranges them — the row's gap is that margin, never a doubled one. */}
+      <div className="kv-report__forms">
+        <NarrativePanel prefix={prefix} />
+        <MissionPanel prefix={prefix} masterTopicId={topic.topic_id} />
+      </div>
 
       {ready?.complete ? (
         <>
-          <Card style={{ marginBottom: 16 }}>
-            <Flex
-              justify="space-between"
-              align="flex-start"
-              gap="middle"
-              wrap
-              style={{ marginBottom: 8 }}
-            >
-              <Typography.Title level={2} className="kv-card-title">
-                {t('reports.preview')}
-              </Typography.Title>
-              <Space wrap>
-                <Button
-                  size="small"
-                  icon={<DownloadOutlined />}
-                  disabled={report === null}
-                  onClick={() => runExport('png')}
-                >
-                  {t('reports.exportPng')}
-                </Button>
-                <Button
-                  size="small"
-                  icon={<DownloadOutlined />}
-                  disabled={report === null}
-                  onClick={() => runExport('pdf')}
-                >
-                  {t('reports.exportPdf')}
-                </Button>
-              </Space>
-            </Flex>
-            {reportError ? (
+          {reportError ? (
+            <Card style={{ marginBottom: 16 }}>
               <Alert
                 type="error"
                 showIcon
                 message={errorText(reportError)}
                 action={<Button onClick={loadReport}>{tc('actions.retry')}</Button>}
               />
-            ) : report ? (
-              <div ref={boxRef}>
-                <div
-                  style={{
-                    width: PAGE_W * scale,
-                    height: PAGE_H * scale,
-                    margin: '0 auto',
-                    overflow: 'hidden',
-                    border: '1px solid var(--kv-border)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: PAGE_W,
-                      transform: `scale(${scale})`,
-                      transformOrigin: 'top left',
-                    }}
-                  >
-                    <ReportView data={report} />
-                  </div>
-                </div>
-              </div>
-            ) : (
+            </Card>
+          ) : report ? (
+            <ReportPreview
+              className="kv-report__preview"
+              data={report}
+              exportMeta={{
+                childName,
+                topicName: topic.name,
+                sessionDate: detail.session.date,
+              }}
+              labels={{ png: t('reports.exportPng'), pdf: t('reports.exportPdf') }}
+              header={
+                <Typography.Title level={2} className="kv-card-title">
+                  {t('reports.preview')}
+                </Typography.Title>
+              }
+              onExportError={(error) => toast(error)}
+            />
+          ) : (
+            <Card style={{ marginBottom: 16 }}>
               <Spin size="small" />
-            )}
-          </Card>
+            </Card>
+          )}
 
           {linksError ? (
             <Alert
@@ -334,6 +280,6 @@ export default function ReportsPage() {
           <LinksPanel prefix={prefix} links={links} onChanged={loadLinks} />
         </>
       ) : null}
-    </>
+    </div>
   )
 }

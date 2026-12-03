@@ -25,7 +25,6 @@ import {
   Input,
   Modal,
   Space,
-  Tooltip,
   Typography,
   Upload,
   type TableProps,
@@ -45,6 +44,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import DataTable from '../../components/DataTable'
 import EmptyState from '../../components/EmptyState'
 import FilterBar, { FilterField } from '../../components/FilterBar'
+import Hint from '../../components/Hint'
 import PageHeader from '../../components/PageHeader'
 import Pager from '../../components/Pager'
 import { RowAction, RowActions, RowActionsDivider } from '../../components/RowActions'
@@ -58,6 +58,7 @@ import {
   isAcceptedImage,
   usePagedList,
 } from '../masters/shared'
+import '../admin/admin.css'
 
 interface Program {
   id: number
@@ -369,9 +370,11 @@ export default function ProgramsPage() {
         row.eligible ? (
           <StatusPill tone="positive">{t('master:programs.eligible')}</StatusPill>
         ) : (
-          <Tooltip title={t('master:programs.ineligible')}>
-            <StatusPill tone="attention">{t('master:programs.notReady')}</StatusPill>
-          </Tooltip>
+          <Hint label={t('master:programs.ineligible')}>
+            <span tabIndex={0}>
+              <StatusPill tone="attention">{t('master:programs.notReady')}</StatusPill>
+            </span>
+          </Hint>
         ),
     },
     {

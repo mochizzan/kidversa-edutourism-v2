@@ -1,0 +1,22 @@
+/* Page-local touch rules for the public consent form (no auth shell). */
+
+@media (max-width: 768px) {
+  .kv-public-consent .kv-public-consent__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: var(--kv-space-2);
+  }
+
+  .kv-public-consent .kv-public-consent__actions .ant-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-public-consent .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

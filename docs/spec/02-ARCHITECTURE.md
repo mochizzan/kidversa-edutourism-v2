@@ -2,6 +2,15 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: rute baru `POST P/missions/suggest` (F-18, keputusan
+> 76–86) — pilihan misi oleh Gemini dari bank misi program saat ini ∩
+> topik induk session topic, auto-save memakai replace-set Tx yang sama
+> dengan `PUT P/missions`. Tidak ada kode error atau nama event SSE baru:
+> `mission-pick.changed` + public `report.changed` dipakai ulang. Rincian:
+> `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
 
 > Penanda pembaruan: hasil audit 5 dimensi paralel (scope & acceptance,
@@ -107,7 +116,9 @@ envelope writer), `pscope.go` (per-connection SSE scope), and
 `(school, scope)` + ring 100 events / 5 min per school; single `api`
 replica for MVP — multi-replica fan-out via Redis is out of scope and
 would be a new Change, not a silent upgrade); `migrations/NNNN_*.sql`;
-`prompts/system.md user.md`; `templates/wa_report.md wa_consent.md`.
+`prompts/narrative/system.md` + `prompts/narrative/user.md` (AI narrative,
+dipindah) dan `prompts/mission-selection/system.md` + `user.md` (F-18);
+`templates/wa_report.md wa_consent.md`.
 
 Pipeline per protected route (binding order):
 
@@ -324,7 +335,19 @@ Narrative + missions + report (prefix P):
 `PATCH P/narrative {text}` (manual edit ≤2000 chars),
 `GET P/missions` | `PUT P/missions {mission_ids[≤4]}` (Tx replace-set;
 each mission must link this topic via `mission_topics` else 200
-`VALIDATION`),
+`VALIDATION`). `POST P/missions/suggest` (Idempotency-Key; no body — client
+sends `{}`; non-streaming) = AI-assisted selection (F-18, decisions 76–86)
+from the CURRENT session program ∩ missions linked to this topic's master
+topic: strict JSON `[{id,probability 0-100}]` → validate IDs / dedupe /
+sort probability DESC then mission_id ASC / truncate to 4 / resolve names
+→ SAME Tx replace-set as `PUT P/missions` → 200
+`{data:{missions,model,generated_at}}`; empty bank → 200 `VALIDATION`
+(existing code reused deliberately), Gemini failure / strict-parse failure
+→ 200 `AI_FAILED` with old picks kept. No new SSE event: post-commit
+reuses `mission-pick.changed` (auth) + public `report.changed`.
+Narrative generate/edit and mission picks stay writable
+after close: OPENED and FINISHED only, DRAFT → 200 `SESSION_LOCKED`
+(decision 75).
 `GET P/report` (full ReportView JSON incl. completeness banner for
 incomplete topics — public render is never gated),
 `GET P/readiness` → `{complete, missing:[{said,name}],
@@ -355,7 +378,7 @@ each item checks membership + topic linkage + readiness; non-member item →
 per-item 200 `NOT_FOUND`, incomplete item → per-item 200
 `REPORT_INCOMPLETE`, others still send),
 `POST /api/sessions/:sid/children/:cid/send-consent` (ADMIN/SA only;
-DRAFT/OPENED only; Idempotency-Key).
+DRAFT/OPENED/FINISHED; Idempotency-Key).
 
 Consents (auth): `GET /api/sessions/:sid/consents?status=` →
 `[{child_id, child_name, group_name, status, respondent_name,
@@ -365,19 +388,23 @@ responded_at, consent_url?}]` (URL included while PENDING for copy/resend),
 Dashboard: `GET /api/dashboard/overview`,
 `GET /api/dashboard/analytics?period=7d|30d|all`
 (school from `X-School-ID`; SA `?school=` override).
-`reports_issued` INTENTIONAL SPLIT (two definitions, both deliberate):
-the OVERVIEW counts ACTIVE REPORT links only (`public_links kind=REPORT
-AND revoked_at IS NULL`) + narratives; the SA school-summary below counts
-ALL kind=REPORT links (revoked included) + narratives (matches decision
-29) — the overview is a live activity metric, the summary is a
-lifetime per-school ledger.
+`reports_issued` = DISTINCT report cards, ONE definition used by both the
+overview and the SA school-summary below: one card per
+`(session_id, session_topic_id, child_id)` triple that has a narrative OR
+an ACTIVE REPORT link (`public_links kind=REPORT AND revoked_at IS NULL`).
+A drafted+shared card counts ONCE, not twice (the old
+narratives+links sum double-counted). The count is driven by
+`session_topics × session_members` with `EXISTS` probes on both artifact
+tables, so multiple activities under one topic still yield one card; one
+child with three topics in a session yields three cards.
 `GET /api/dashboard/school-summary` (SA-ONLY — non-SA → 200
 `FORBIDDEN_ROLE`; no limiter; 200 always) →
 `{data:{schools:[{school_id,school_name,is_active,children,sessions_open,
 sessions_finished,reports_issued}]}}`, ordered `id ASC`: `children` = all
 children rows (active+inactive); `sessions_open`/`sessions_finished` =
-per-status counts; `reports_issued` = narratives count + ALL public_links
-kind=REPORT count (regardless of revoked_at; definition 08). NO mixed cross-school aggregates
+per-status counts; `reports_issued` = DISTINCT report cards
+(`session_topics × session_members` with narrative / active REPORT-link
+EXISTS), SAME definition as the overview. NO mixed cross-school aggregates
 (user decision #29, 2026-10-11, superseding the "cross-school summary"
 wording).
 
@@ -459,7 +486,7 @@ ignored without request):
 | `assessment.changed` | PUT stars+note commit | `GET P/assessments` + `GET P/readiness` |
 | `photo.changed` | photo row commit + file durable (see honest-file rule) / delete / candidate set | `GET P/photos` (bytes from `/uploads/…` only) |
 | `narrative.changed` | generate upsert / manual PATCH | `GET P/narrative` |
-| `mission-pick.changed` | `PUT P/missions` replace-set | `GET P/missions` |
+| `mission-pick.changed` | `PUT P/missions` replace-set + `POST P/missions/suggest` auto-save (post-commit) | `GET P/missions` |
 | `readiness.changed` `{complete}` | any assessment/mission change flips completeness | readiness banner + derived badge display (ONLY full-value exception: `{child_id, stid, complete}` — derived non-PII, safe to render WITHOUT refetch; the assessments table still refetches on the paired `assessment.changed`, never on `readiness.changed` alone) |
 | `copy.completed` | copy-data Tx commit + files durable | target session assessments + readiness + photos |
 | `consent.changed` | send / parent respond | `GET /api/sessions/:sid/consents` + consent page status |
@@ -469,11 +496,17 @@ ignored without request):
 | `reset.changed` | forgot row / reveal / revoke / use / expiry sweep | `GET /api/reset-tokens` (masked + countdown — replaces 5 s poll) |
 | `school.changed` | school CRUD / activate / deactivate / wipe | school list + (if own school affected) context reload |
 | `stats.changed` | dashboard aggregator tick (5–10 s server tick, not per-mutation) | `GET /api/dashboard/overview\|analytics` (replaces client memo/poll — refetch on SSE signal only) |
-| `wa.changed` `{connected}` | server polls the configured OpenWA session every 5 s (replaces the old `/api/health/ready` probe and the 30 s client poll); `connected` = the session is `ready` (phone linked), and the frame is published on a LINK-STATE TRANSITION only (ready↔not-ready — not on every poll tick) | `GET /api/wa/status` once on mount to seed the badge, plus on demand for popover detail; `{connected}` renders directly (ONLY full-value exception #3) |
+| `wa.changed` `{connected}` | server polls the configured OpenWA session every 5 s (replaces the old `/api/health/ready` probe and the 30 s client poll); `connected` = the session is `ready` (phone linked), and the frame is published on a LINK-STATE TRANSITION only (ready↔not-ready — not on every poll tick) | `GET /api/wa/status` once on mount to seed the badge, plus on demand for popover detail; `{connected}` renders directly (ONLY full-value exception #3); the watcher is read-only — a separate 15 s `wa_auto.go` loop resumes a previously linked session (non-empty `phone`, startable status) after a wa/api restart, skipping unpaired/in-progress sessions |
 | `auth.expiring` (directed, not broadcast; frame = `{exp: RFC3339}` only — no id, no rev) | T-60 s before access expiry on that connection | refresh-once → reconnect with new Bearer + last id |
 | Public: `report.changed` / `gallery.changed` | narrative/mission/photo/link change in that child+session[+topic] | `GET /public/report\|gallery?token=` |
 | Public: `consent.ack` `{decision}` | parent respond on that token | consent page shows recorded state (ONLY full-value exception #4, own decision only) |
 | Public terminal: `link.revoked` | revoke / regenerate / session wipe / group-delete cascade / child hard-delete | show "link invalid" + close stream |
+
+No new SSE event name is introduced by AI mission selection (F-18): the
+suggest route publishes the existing `mission-pick.changed` and public
+`report.changed` pair after its replace-set commit (same as a manual pick),
+and clients refetch `GET P/missions` / `GET /public/report?token=`.
+No frame carries mission names, probabilities, or AI output.
 
 Filter predicate (binding, T1 resolution — reuse, never duplicate):
 a frame is sent on connection C **iff** the corresponding REST `GET`
@@ -621,7 +654,7 @@ report/ReportView.tsx + report.css (PLAIN CSS — the `#report-a4` interior per 
 |---|---|---|---|
 | MariaDB | api↔db TCP | env | boot retry; `/readyz` false until up; runtime err → 200 `DB_UNAVAILABLE` + Retry |
 | OpenWA | api→`http://wa:2785/api…` send-text + `GET /api/wa/status` + SA-only session/QR/start/logout proxy | `X-API-Key` | 1 retry; batch per-item `WA_FAILED`; manual URL copy fallback; QR pairing and disconnect (logout) are SA-only and may happen in the connect modal or the OpenWA `:8003` dashboard (round 6, updated 2026-11-09 and 2026-11-25); key stays server-side |
-| Gemini | api→`…/v1beta/models/{MODEL}:generateContent` | `x-goog-api-key` | 15 s timeout; 200 `AI_FAILED`; old kept; manual retry |
+| Gemini | api→`…/v1beta/models/{MODEL}:generateContent` | `x-goog-api-key` | 15 s timeout; 200 `AI_FAILED`; old narrative / mission picks kept; manual retry |
 | SMTP | api→smtp | env | reset row still created + masked dashboard + reveal/relay fallback |
 | Camera | page→device | prompt | `CAMERA_DENIED` → gallery-upload fallback |
 
@@ -733,7 +766,8 @@ kidversa-edutourism-v2/
 │   │   ├── <domain>_test.go       # co-located unit tests
 │   │   └── integration/           # cross-domain tests (tag: integration)
 │   ├── migrations/NNNN_*.sql      # versioned schema (advisory-lock runner)
-│   ├── prompts/                   # system.md, user.md (AI narrative)
+│   ├── prompts/narrative/         # system.md, user.md (AI narrative — moved)
+│   ├── prompts/mission-selection/ # system.md, user.md (F-18, new)
 │   └── templates/                 # wa_report.md, wa_consent.md
 ├── frontend/
 │   ├── Dockerfile                 # multi-stage node → nginx:alpine

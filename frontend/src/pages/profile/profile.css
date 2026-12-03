@@ -1,0 +1,419 @@
+/*
+ * Account dossier: a quiet two-column sheet with a small section index,
+ * hairline-separated records, and one coral-banded danger area. Deliberately
+ * not a grid of identical cards — the record reads top to bottom like a file.
+ */
+
+.kv-profile {
+  --kv-profile-danger-wash: #fff6f5;
+  --kv-profile-danger-ink: #a92f2a;
+  /* Darker than the brand accent so 12–13px text clears 4.5:1 on white. */
+  --kv-profile-accent-ink: #b81f63;
+  max-width: 1180px;
+}
+
+/* ---------- in-page index ---------- */
+
+.kv-profile__layout {
+  display: grid;
+  grid-template-columns: 178px minmax(0, 1fr);
+  gap: var(--kv-space-8);
+  align-items: start;
+}
+
+.kv-profile-index {
+  position: sticky;
+  top: var(--kv-space-4);
+  border-left: 1px solid var(--kv-border);
+  padding-left: var(--kv-space-4);
+}
+
+.kv-profile-index__label {
+  margin: 0 0 var(--kv-space-2);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--kv-text-2);
+}
+
+.kv-profile-index__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kv-profile-index__link {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--kv-radius-control);
+  background: transparent;
+  color: var(--kv-text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kv-profile-index__link:hover {
+  background: var(--kv-surface);
+  color: var(--kv-text);
+}
+
+.kv-profile-index__link[aria-current='true'] {
+  background: rgba(226, 47, 128, 0.08);
+  color: var(--kv-profile-accent-ink);
+  font-weight: 600;
+}
+
+.kv-profile-index__link:focus-visible {
+  outline: 2px solid var(--kv-olive-deep);
+  outline-offset: 2px;
+}
+
+.kv-profile-index__note {
+  max-width: 150px;
+  margin: var(--kv-space-4) 0 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--kv-text-2);
+}
+
+/* ---------- sections ---------- */
+
+.kv-profile__content {
+  min-width: 0;
+  max-width: 760px;
+}
+
+.kv-profile-section {
+  padding-bottom: var(--kv-space-6);
+  margin-bottom: var(--kv-space-6);
+  border-bottom: 1px solid var(--kv-border);
+}
+
+.kv-profile-section:last-child {
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+.kv-profile-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kv-space-3);
+  margin-bottom: var(--kv-space-4);
+}
+
+.kv-profile-section__title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.kv-profile-section__title:focus {
+  outline: none;
+}
+
+.kv-profile-section__title:focus-visible {
+  outline: 2px solid var(--kv-olive-deep);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.kv-profile-section__hint {
+  margin: calc(var(--kv-space-2) * -1) 0 var(--kv-space-4);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+}
+
+/* ---------- identity ---------- */
+
+.kv-profile-identity__body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--kv-space-5);
+}
+
+.kv-profile .kv-profile-photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--kv-space-2);
+  flex: 0 0 auto;
+}
+
+.kv-profile-identity__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.kv-profile-identity__name {
+  margin: 0 0 var(--kv-space-1);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.kv-profile-identity__meta {
+  margin: 0 0 var(--kv-space-3);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+  overflow-wrap: anywhere;
+}
+
+.kv-profile-identity__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kv-space-1) var(--kv-space-2);
+}
+
+.kv-profile-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-pill);
+  background: var(--kv-canvas);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--kv-text-2);
+}
+
+.kv-profile-badge.is-active {
+  border-color: rgba(226, 47, 128, 0.35);
+  background: rgba(226, 47, 128, 0.06);
+  color: var(--kv-profile-accent-ink);
+}
+
+.kv-profile-badge.is-inactive {
+  border-color: var(--kv-coral-soft);
+  color: var(--kv-profile-danger-ink);
+}
+
+/* The edit form appears in place; nothing is an input until Edit is pressed. */
+.kv-profile-edit {
+  margin-top: var(--kv-space-5);
+  padding-top: var(--kv-space-5);
+  border-top: 1px dashed var(--kv-border);
+  animation: kv-profile-reveal 160ms ease-out;
+}
+
+.kv-profile-edit__hint {
+  margin: 0 0 var(--kv-space-4);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+}
+
+.kv-profile-edit__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--kv-space-5);
+}
+
+.kv-profile-edit__fields .ant-form-item:last-child {
+  grid-column: 1 / -1;
+}
+
+.kv-profile-edit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kv-space-2);
+}
+
+/* ---------- account details ---------- */
+
+.kv-profile-details {
+  margin: 0;
+}
+
+.kv-profile-details__row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: var(--kv-space-4);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--kv-border);
+}
+
+.kv-profile-details__row:last-child {
+  border-bottom: 0;
+}
+
+.kv-profile-details dt {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+}
+
+.kv-profile-details dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.kv-profile-details__email {
+  color: var(--kv-profile-accent-ink);
+}
+
+.kv-profile-details__id {
+  font-variant-numeric: tabular-nums;
+  color: var(--kv-text-2);
+}
+
+/* ---------- danger zone ---------- */
+
+.kv-profile-danger {
+  padding: var(--kv-space-5) var(--kv-space-5) var(--kv-space-2);
+  margin-bottom: 0;
+  border: 0;
+  border-left: 3px solid var(--kv-coral);
+  border-radius: 4px;
+  background: var(--kv-profile-danger-wash);
+}
+
+.kv-profile-danger__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+}
+
+.kv-profile-danger__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kv-space-5);
+  padding: var(--kv-space-4) 0;
+  border-top: 1px solid var(--kv-coral-soft);
+}
+
+/* The app's coral error token is a fill colour, not a readable text colour. */
+.kv-profile-danger .ant-btn.ant-btn-dangerous:not(:disabled) {
+  border-color: rgba(169, 47, 42, 0.45);
+  color: var(--kv-profile-danger-ink);
+}
+
+.kv-profile-danger .ant-btn.ant-btn-dangerous:not(:disabled):hover {
+  border-color: var(--kv-profile-danger-ink);
+  background: #fff0ee;
+  color: var(--kv-profile-danger-ink);
+}
+
+.kv-profile-danger__name {
+  margin: 0 0 var(--kv-space-1);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.kv-profile-danger__desc {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+}
+
+.kv-profile-danger__irreversible {
+  margin-bottom: 0;
+  color: var(--kv-profile-danger-ink);
+  font-size: 12px;
+}
+
+.kv-profile-danger__grouplist {
+  margin-bottom: var(--kv-space-1);
+  font-size: 12px;
+}
+
+.kv-profile-danger__groups {
+  margin: 0 0 var(--kv-space-3);
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--kv-text-2);
+}
+
+/* Modal forms are portalled, so these two classes stand alone. */
+.kv-profile-modal-form {
+  margin-top: var(--kv-space-2);
+}
+
+.kv-profile-modal-form .ant-form-item {
+  margin-bottom: var(--kv-space-3);
+}
+
+@keyframes kv-profile-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- responsive + reduced motion ---------- */
+
+@media (max-width: 900px) {
+  .kv-profile__layout {
+    grid-template-columns: 1fr;
+    gap: var(--kv-space-4);
+  }
+
+  .kv-profile-index {
+    position: static;
+    border-left: 0;
+    border-bottom: 1px solid var(--kv-border);
+    padding: 0 0 var(--kv-space-2);
+  }
+
+  .kv-profile-index__list {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .kv-profile-index__link {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .kv-profile-index__note {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .kv-profile-edit__fields {
+    grid-template-columns: 1fr;
+  }
+
+  .kv-profile-details__row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .kv-profile-danger__row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--kv-space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kv-profile-edit {
+    animation: none;
+  }
+}

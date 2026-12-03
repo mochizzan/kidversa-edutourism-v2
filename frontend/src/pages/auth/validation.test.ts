@@ -56,7 +56,9 @@ describe('form validation remaining checks', () => {
     expect(checkRequired('x')).toBeNull()
     expect(checkRequired('  ')).toBe('validation.required')
     expect(checkCode('')).toBe('validation.required')
-    expect(checkCode('abcd')).toBeNull()
+    expect(checkCode('abcd')).toBe('validation.codeLength') // incomplete code
+    expect(checkCode('ab12cd34')).toBeNull()
+    expect(checkCode('ab 2cd34')).toBe('validation.codeLength') // empty middle box
     expect(checkName('Aisyah')).toBeNull()
     expect(checkName('')).toBe('validation.required')
     expect(checkName('x'.repeat(161))).toBe('validation.nameTooLong')

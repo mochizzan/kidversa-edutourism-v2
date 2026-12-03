@@ -295,7 +295,8 @@ type assessmentJSON struct {
 // upsert — only OPENED proceeds (DRAFT and FINISHED are SESSION_LOCKED, the
 // same guard the handlers' pre-read applies, re-checked under the lock).
 // false = NOT_FOUND or SESSION_LOCKED already written to the envelope; the
-// caller rolls back. Mission PUT keeps lockSessionEditable (FINISHED-only).
+// caller rolls back. Narrative + mission writes keep lockSessionEditable
+// (OPENED/FINISHED, decision 75); assessment PUT remains OPENED-only.
 func (s *Server) lockSessionOpen(ctx context.Context, tx *sql.Tx, c fiber.Ctx, school, sid int64) (bool, error) {
 	tcond, targs := schoolCond(school, "school_id")
 	var status string

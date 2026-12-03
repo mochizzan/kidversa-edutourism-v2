@@ -7,7 +7,17 @@
  */
 
 export interface ReportData {
-  session: { id: number; name: string; date: string; location: string; status: string }
+  session: {
+    id: number
+    name: string
+    date: string
+    location: string
+    status: string
+    /** Host school (the school that owns the session). */
+    school_name: string
+    /** Optional per-session brand logo URL; null renders a blank header slot. */
+    logo_url: string | null
+  }
   program: { name: string }
   topic: { stid: number; name: string }
   child: {

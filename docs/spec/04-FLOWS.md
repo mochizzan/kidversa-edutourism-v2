@@ -2,6 +2,13 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: alur baru **FL-18** (keputusan 76–86) — aksi AI di
+> halaman rapor: gate → query kandidat program ∩ topik → Gemini → parse
+> ketat → auto-save replace-set → dual publish → modal yang masih bisa
+> diedit. Detail: `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
 
 > Penanda pembaruan: hasil audit 5 dimensi paralel (scope & acceptance,
@@ -122,7 +129,17 @@ down locally 1 s from `expires_at` — no 5 s poll; the public forgot page shows
 list endpoint); `?reveal=1` / `POST /api/reset-tokens/:id/reveal` returns
 `code_plain` ONCE then PURGES it — single-shot self-destruct
 (audit-logged; decision 51; subsequent reveal → 200 `VALIDATION`,
-masked only); `POST /api/reset-tokens/:id/revoke` voids. Reset
+masked only); `POST /api/reset-tokens/:id/revoke` voids.
+
+Wizard (2026-12-02): the public flow is a single screen at `/forgot`
+(`/reset` remains an alias for old links). Step 1 posts
+`POST /api/auth/forgot {email}` and the code form opens immediately on the
+same page; step 2 posts `POST /api/auth/reset/verify {email,code}` →
+200 `{data:{verified:true}}` (read-only: same checks as reset, code NOT
+consumed) before the password form opens; step 3 posts the reset below.
+The email lives in component state and is never re-entered.
+
+Reset
 `POST /api/auth/reset {email,code,new_password}` → hash compare
 constant-time → bcrypt new → revoke ALL refresh + clear `code_plain`,
 set `used_at`. Expired → 200 `RESET_EXPIRED`; used/revoked → 200
@@ -310,14 +327,13 @@ sweeps the orphan file (never announced, never served).
 ADMIN/SA `POST /api/sessions/:sid/children/:cid/send-consent` (Idempotency-Key; membership gate
 round 5: child must be a `session_members` row for `:sid`, else 200 `NOT_FOUND`) → OpenWA
 `send-text` to mother WA with `/view/consent?token=` from
-`wa_consent.md`. Resend (same child+session, still PENDING, DRAFT/OPENED):
-same token returned + WA re-sent (no new row — `UNIQUE(session,child)`).
-Resend after decision → 200 `{data:{token, decision, resent:false}}`
-(link unchanged, WA NOT re-sent); resend on FINISHED → 200
-`SESSION_LOCKED` (WA not re-sent; token still viewable via
-`GET /api/sessions/:sid/consents` list). Precedence (binding): FINISHED
-wins over decided — a decided link on a FINISHED session returns
-`SESSION_LOCKED`, never `{resent:false}`.
+`wa_consent.md`. Resend (same child+session, still PENDING, any status
+DRAFT/OPENED/FINISHED): same token returned + WA re-sent (no new row —
+`UNIQUE(session,child)`). Resend after decision (any status) → 200
+`{data:{token, decision, resent:false}}` (link unchanged, WA NOT re-sent;
+token still viewable via `GET /api/sessions/:sid/consents` list).
+Precedence (binding): decided wins over session status — a decided link
+answers `{resent:false}` on FINISHED too, never `SESSION_LOCKED`.
 Same idem-key replay → original envelope.
 The consent wire item is ONE shape for ALL roles (02§2b / contracts):
 `{child_id, child_name, group_name, status, respondent_name,
@@ -344,23 +360,27 @@ that token's stream (page shows recorded state without refresh).
 
 `POST P/narrative` (Idempotency-Key; full path
 `/api/sessions/:sid/topics/:stid/children/:cid/narrative`): gather
-snapshot names + stars + notes → render `user.md`
-(`strings.Replace`, no HTML-escape of prompt) + paste `system.md`
-VERBATIM as system instruction (no placeholders — decision 63) → `POST
+snapshot names + stars + notes → render `prompts/narrative/user.md`
+(`strings.Replace`, no HTML-escape of prompt) + paste
+`prompts/narrative/system.md` VERBATIM as system instruction (no
+placeholders — decision 63; files moved to the subfolder 2026-11-29) → `POST
 https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`
 body `{contents:[{parts:[{text: rendered_prompt}]}]}` + headers
 `x-goog-api-key` + `Content-Type: application/json` (15 s timeout;
 user-locked 2026-10-08 from official doc snippet; default
 `GEMINI_MODEL=gemini-3.5-flash`) → ≤50-word ID paragraph → upsert editable.
 Empty set → 200 `NOTHING_TO_NARRATE`. Failure → 200 `AI_FAILED`
-(old kept) + manual Retry. Guards (same as assessment): FINISHED target
-→ 200 `SESSION_LOCKED`; non-member child → 200 `NOT_FOUND`; FAS foreign
-→ 200 `NOT_OWNER`. Report works without it ("—"). Realtime
+(old kept) + manual Retry. Guards (decision 75 — report content stays
+editable after close, unlike the assessment freeze): writable in OPENED
+and FINISHED; DRAFT target → 200 `SESSION_LOCKED`; non-member child
+→ 200 `NOT_FOUND`; FAS foreign → 200 `NOT_OWNER`. Report works without
+it ("—"). Realtime
 (round 7): success publishes `narrative.changed` (auth dashboards refetch
 `GET P/narrative`) AND public `report.changed` for that child+session
 (open parent report pages refetch their JSON — same dual-publish as
 photo `photo.changed` + `gallery.changed`); manual PATCH publishes
-the same pair; other tabs refetch `GET P/narrative`.
+the same pair and uses the same OPENED/FINISHED gate (decision 75);
+other tabs refetch `GET P/narrative`.
 
 ## FL-13 Report compose → export → links → WA (link-only) [FAS own-groups; ADMIN all-school; SA active-school]
 
@@ -373,7 +393,8 @@ list fires on the SEND paths — `POST P/send-report` + batch items
 parent never sees an incomplete report) — while `GET P/report` is never
 gated (returns `complete` + `missing`; admin/FAS/SA previews stay
 open). Compose: `ReportView` (plain CSS), mission picker
-`PUT P/missions {mission_ids[]}` (Tx replace, ≤4 else 200 `MISSION_LIMIT`),
+`PUT P/missions {mission_ids[]}` (Tx replace, ≤4 else 200 `MISSION_LIMIT`;
+writable in OPENED and FINISHED, DRAFT → 200 `SESSION_LOCKED`, decision 75),
 narrative (FL-12), candidate indicator, derived badges, attestation:
 LIVE owner name (binding, user decision 2026-10-08 option A — same as
 03 F-12: shows the CURRENT group owner's name when the report/link is
@@ -409,9 +430,9 @@ open parent pages receive public `report.changed` / `gallery.changed`
 
 `GET /api/dashboard/overview|analytics?period=7d|30d|all` (school from
 `X-School-ID`; SA `?school=` override). Aggregates: children, sessions
-open/finished, reports issued (= narratives + ACTIVE REPORT links,
-`revoked_at IS NULL` — the SA school-summary counts ALL REPORT links
-instead, intentional split per 02§2b), progress/
+open/finished, reports issued (= DISTINCT report cards — one per
+session/topic/child with a narrative or an ACTIVE REPORT link —
+same definition in the SA school-summary, 02§2b), progress/
 session, pending approvals; star distribution; facilitator activity.
 Plain SQL, no OLAP; EVENT-DRIVEN round 7: server aggregator ticks 5–10 s
 (not per-mutation) and publishes `stats.changed`; client refetches on
@@ -604,3 +625,31 @@ no CI step exists or is required):**
 **Integration tests (on-demand):**
 - Backend: `go test ./internal/integration/... -v -tags=integration` (sqlmock — mock DB, never a real database)
 - Frontend: `vitest run --config vitest.integration.config.ts`
+
+## FL-18 AI-assisted mission selection [FAS own-groups; ADMIN/SA]
+
+Trigger: on the report page for one child in one session topic the user
+clicks the AI suggest action. Client → Network: `POST P/missions/suggest`
+(Bearer + `X-School-ID` + `X-Idempotency-Key`, body `{}`, non-streaming).
+Server entry: same middleware as REST → membership gate first (non-member
+→ 200 `NOT_FOUND`; FAS foreign → 200 `NOT_OWNER`) → topic linkage →
+inactive child → 200 `CHILD_INACTIVE` → status pre-read (DRAFT → 200
+`SESSION_LOCKED`, decision 75). Business logic: query the Mission Bank
+restricted to the session's CURRENT program AND missions linked to the
+session topic's master topic; zero candidates → 200 `VALIDATION`
+(existing code deliberately reused, no Gemini call, no write). Otherwise
+assemble program name, topic name, child name + age, per-activity 1–4 stars
+as BB/MB/BSH/BSB levels, and all candidate IDs + names → render
+`prompts/mission-selection/{system,user}.md` → Gemini `generateContent`
+(15 s). Strict parse of `[{"id":12,"probability":85},...]` (integer
+0–100, ≤4); prose/fence/out-of-range/error → 200 `AI_FAILED` with old
+picks kept. Server validates IDs, drops unknown ones, dedupes, sorts
+probability DESC then mission_id ASC, truncates to 4, resolves names →
+ONE Tx replace-set identical to `PUT P/missions` (in-Tx `FOR UPDATE`
+status re-read; DB failure → 200 `DB_UNAVAILABLE`). Response: 200
+`{data:{missions,model,generated_at}}`. Realtime (no new event name):
+after commit publish `mission-pick.changed` (auth → refetch `GET P/missions`)
+AND public `report.changed` (parent page refetches its report JSON).
+Final state: modal shows each name + probability %; the ordinary mission
+picker still edits the saved picks (no lock, no polling). Full design:
+`docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.

@@ -8,7 +8,7 @@
  * label above it, and the tray can explain the search scope, show how many
  * filters are on, and offer one clear action.
  */
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Button } from 'antd'
 import { useTranslation } from 'react-i18next'
 
@@ -52,7 +52,7 @@ export interface FilterFieldProps {
 
 export function FilterField({ label, htmlFor, width = 220, children }: FilterFieldProps) {
   return (
-    <div className="kv-filter-field" style={{ width }}>
+    <div className="kv-filter-field" style={{ '--kv-filter-width': `${width}px` } as CSSProperties}>
       <label className="kv-filter-field__label" htmlFor={htmlFor}>
         {label}
       </label>

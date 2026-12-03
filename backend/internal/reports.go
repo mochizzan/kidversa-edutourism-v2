@@ -20,14 +20,17 @@
 //     no provider/callback exists, so RegisterPublic wires nothing for SSE;
 //     public.go's REST token endpoints wrap the same publicScope (003b).
 //   - send-report on DRAFT → SESSION_LOCKED (F-12 allows OPENED+FINISHED).
-//   - PUT P/missions is blocked only on FINISHED (FL-16 "missions blocked on
-//     FINISHED"); DRAFT/OPENED allowed. CHILD_INACTIVE applies (06 §5).
+//   - PUT P/missions is writable in OPENED and FINISHED (decision 75: report
+//     content outlives the close); DRAFT → SESSION_LOCKED. CHILD_INACTIVE
+//     applies (06 §5). Copy-data into a FINISHED target stays blocked
+//     (decision 21) — a separate flow.
 //   - Mission replace-set publishes mission-pick.changed AND public
 //     report.changed (02 §2c lists "mission" changes under public
 //     report.changed — the pick changes what the public report shows).
-//   - POST/PATCH P/narrative require OPENED ("guards same as assessment",
-//     FL-12). PATCH text is validated ≤2000 chars and non-empty (a manual
-//     edit may create the row: model/generated_at stay null).
+//   - POST/PATCH P/narrative require OPENED or FINISHED (decision 75: report
+//     content stays editable after close). PATCH text is validated ≤2000
+//     chars and non-empty (a manual edit may create the row: model/
+//     generated_at stay null). Assessment PUT remains OPENED-only.
 //   - REPORT_INCOMPLETE on single send carries an extra machine-readable
 //     error key `missing` (same convention as error.groups).
 //   - Batch jitter sleeps 3–10 s (math/rand/v2) BETWEEN send attempts only
@@ -50,8 +53,11 @@
 package internal
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -69,11 +75,13 @@ import (
 // ---------------------------------------------------------------------------
 
 type reportSessionJSON struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Date     string `json:"date"`
-	Location string `json:"location"`
-	Status   string `json:"status"`
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Date       string  `json:"date"`
+	Location   string  `json:"location"`
+	Status     string  `json:"status"`
+	SchoolName string  `json:"school_name"` // host school (X-School-ID owner)
+	LogoURL    *string `json:"logo_url"`    // null when the session has no logo
 }
 
 type reportProgramJSON struct {
@@ -173,17 +181,25 @@ func (s *Server) buildReportData(ctx context.Context, school, sid, stid, cid int
 		sessDate    time.Time
 		programID   int64
 		programName string
+		logoPath    sql.NullString
+		hostSchool  sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, date, location, status, program_id, program_name_snap
+		`SELECT id, name, date, location, status, program_id, program_name_snap,
+		        logo_path, (SELECT school_name FROM schools WHERE id = school_id)
 		 FROM sessions WHERE id = ?`+tcond,
 		append([]any{sid}, targs...)...).
 		Scan(&out.Session.ID, &out.Session.Name, &sessDate, &out.Session.Location,
-			&out.Session.Status, &programID, &programName)
+			&out.Session.Status, &programID, &programName, &logoPath, &hostSchool)
 	if err != nil {
 		return nil, err
 	}
 	out.Session.Date = fmtDate(sessDate)
+	out.Session.SchoolName = hostSchool.String
+	if logoPath.Valid && logoPath.String != "" {
+		url := "/uploads/" + logoPath.String
+		out.Session.LogoURL = &url
+	}
 	out.Program.Name = programName
 
 	// Topic snapshot + topic badge pair (both-or-neither by DDL CHECK).
@@ -397,8 +413,10 @@ func (s *Server) RegisterReports(api fiber.Router) {
 	api.Get(pPrefix+"/report", s.authed(), s.handleReportGet)
 	api.Get(pPrefix+"/missions", s.authed(), s.handleMissionList)
 	api.Put(pPrefix+"/missions", s.authed(), s.handleMissionPut)
+	api.Post(pPrefix+"/missions/suggest", s.authed(), s.handleMissionSuggest)
 	api.Get(pPrefix+"/narrative", s.authed(), s.handleNarrativeGet)
 	api.Post(pPrefix+"/narrative", s.authed(), s.handleNarrativePost)
+	api.Post(pPrefix+"/narrative/stream", s.authed(), s.handleNarrativeStream)
 	api.Patch(pPrefix+"/narrative", s.authed(), s.handleNarrativePatch)
 	api.Get(pPrefix+"/public-links", s.authed(), s.handleLinkList)
 	api.Post(pPrefix+"/public-links", s.authed(), s.handleLinkCreate)
@@ -408,6 +426,8 @@ func (s *Server) RegisterReports(api fiber.Router) {
 		newLimiter(5, time.Minute, keyIP), s.authed(), s.handleSendReport)
 	api.Post("/sessions/:sid/batch-send",
 		newLimiter(2, time.Minute, keyIP), s.authed(), s.handleBatchSend)
+	api.Post("/sessions/:sid/batch-narrative", s.authed(), s.handleBatchNarrative)
+	api.Post("/sessions/:sid/batch-missions/suggest", s.authed(), s.handleBatchMissionsSuggest)
 	api.Get("/sessions/:sid/reports", s.authed(), s.handleSessionReports)
 }
 
@@ -503,10 +523,127 @@ func (s *Server) missionPicks(ctx context.Context, sid, stid, cid int64) []repor
 	return out
 }
 
+// missionPick is one validated (id, snapped name) pair shared by the manual
+// replace-set and the AI auto-save.
+type missionPick struct {
+	id   int64
+	name string
+}
+
+// saveMissionPicks is the SINGLE replace-set implementation behind PUT
+// P/missions and POST P/missions/suggest: school-scoped existence + master-
+// topic link validation, dedupe, the ≤4 cap, an in-Tx FOR UPDATE status
+// re-read (B1a) and one DELETE+INSERT transaction. code != "" = business
+// failure (caller writes the envelope via missionCodeMessage); err != nil =
+// DB fault (caller writes failDB). Extracting this keeps the AI auto-save
+// provably identical to the manual endpoint — no rule can drift between them.
+func (s *Server) saveMissionPicks(ctx context.Context, c fiber.Ctx, school, sid, stid, cid, topicID int64, ids []int64) ([]missionPick, string, error) {
+	if len(ids) > 4 {
+		return nil, CodeMissionLimit, nil
+	}
+	// Dedup keeps the Tx insert conflict-free.
+	seen := make(map[int64]bool, len(ids))
+	picks := make([]missionPick, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			return nil, CodeValidation, nil
+		}
+		seen[id] = true
+		var p missionPick
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT name FROM missions WHERE id = ? AND school_id = ?`, id, school).
+			Scan(&p.name); err != nil {
+			if err == sql.ErrNoRows {
+				return nil, CodeValidation, nil
+			}
+			return nil, "", err
+		}
+		var linked int
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM mission_topics WHERE mission_id = ? AND topic_id = ?)`,
+			id, topicID).Scan(&linked); err != nil {
+			return nil, "", err
+		}
+		if linked == 0 {
+			return nil, CodeValidation, nil
+		}
+		p.id = id
+		picks = append(picks, p)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback()
+	// The authoritative status re-read runs FOR UPDATE inside the Tx: a
+	// session leaving the writable set during a Gemini call rolls the
+	// auto-save back instead of landing stale picks. lockNarrativeEditable is
+	// reused as the shared no-envelope gate — same SQL/status rule as
+	// lockSessionEditable, but the caller owns the envelope.
+	code, err := s.lockNarrativeEditable(ctx, tx, school, sid)
+	if err != nil {
+		return nil, "", err
+	}
+	if code != "" {
+		return nil, code, nil
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM report_missions
+		 WHERE session_id = ? AND session_topic_id = ? AND child_id = ?`,
+		sid, stid, cid); err != nil {
+		return nil, "", err
+	}
+	for _, p := range picks {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO report_missions
+			 (session_id, session_topic_id, child_id, mission_id,
+			  mission_name_snap, school_id)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+			sid, stid, cid, p.id, p.name, school); err != nil {
+			return nil, "", err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, "", err
+	}
+	return picks, "", nil
+}
+
+// publishMissionPicksSaved fans out the auth + public signal pair after a
+// committed replace-set. Both callers use this exact pair.
+func (s *Server) publishMissionPicksSaved(school, sid, stid, cid int64) {
+	s.publish(school, Frame{
+		Entity: "mission-pick.changed", SessionID: &sid, ChildID: cid, Stid: stid,
+		Action: "updated",
+	})
+	// The pick changes what the public report shows (02 §2c public
+	// report.changed covers "mission change in that child+session").
+	s.publishPublic(Frame{
+		Entity: "report.changed", SchoolID: school,
+		SessionID: &sid, ChildID: cid, Stid: stid, Action: "updated",
+	})
+}
+
+// missionCodeMessage maps a replace-set gate code to its user-visible text.
+// msgForCode covers membership/status/child codes; the cap and AI failures
+// need their own messages.
+func missionCodeMessage(code string) string {
+	switch code {
+	case CodeMissionLimit:
+		return MsgMissionLimit
+	case CodeAIFailed:
+		return MsgAIFailed
+	default:
+		return msgForCode(code)
+	}
+}
+
 // handleMissionPut — PUT P/missions {mission_ids[]}: ONE Tx replace-set, ≤4
 // (MISSION_LIMIT), each mission must exist in-school AND link this topic's
-// master topic via mission_topics (else VALIDATION). FINISHED →
-// SESSION_LOCKED (FL-16); inactive child → CHILD_INACTIVE (06 §5).
+// master topic via mission_topics (else VALIDATION). OPENED/FINISHED only —
+// DRAFT → SESSION_LOCKED (decision 75); inactive child → CHILD_INACTIVE
+// (06 §5).
 func (s *Server) handleMissionPut(c fiber.Ctx) error {
 	sid, okS := idParam(c, "sid")
 	if !okS {
@@ -576,88 +713,20 @@ func (s *Server) handleMissionPut(c fiber.Ctx) error {
 	if err != nil {
 		return failDB(c, err)
 	}
-	if status == "FINISHED" {
+	if !sessionReportEditable(status) {
 		return fail(c, CodeSessionLocked, MsgSessionLocked)
 	}
 
-	// Validate the pick set (dedup keeps the Tx insert conflict-free).
-	seen := make(map[int64]bool, len(req.MissionIDs))
-	type pick struct {
-		id   int64
-		name string
+	// Validate + atomically replace the pick set through the SHARED helper
+	// (the AI auto-save calls the same code path — no rule can drift).
+	_, mcode, merr := s.saveMissionPicks(ctx, c, school, sid, stid, cid, topicID, req.MissionIDs)
+	if merr != nil {
+		return failDB(c, merr)
 	}
-	picks := make([]pick, 0, len(req.MissionIDs))
-	for _, id := range req.MissionIDs {
-		if id <= 0 || seen[id] {
-			return fail(c, CodeValidation, MsgValidation)
-		}
-		seen[id] = true
-		var p pick
-		if err := s.db.QueryRowContext(ctx,
-			`SELECT name FROM missions WHERE id = ? AND school_id = ?`, id, school).
-			Scan(&p.name); err != nil {
-			if err == sql.ErrNoRows {
-				return fail(c, CodeValidation, MsgValidation)
-			}
-			return failDB(c, err)
-		}
-		var linked int
-		if err := s.db.QueryRowContext(ctx,
-			`SELECT EXISTS(SELECT 1 FROM mission_topics WHERE mission_id = ? AND topic_id = ?)`,
-			id, topicID).Scan(&linked); err != nil {
-			return failDB(c, err)
-		}
-		if linked == 0 {
-			return fail(c, CodeValidation, MsgValidation)
-		}
-		p.id = id
-		picks = append(picks, p)
+	if mcode != "" {
+		return fail(c, mcode, missionCodeMessage(mcode))
 	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return failDB(c, err)
-	}
-	defer tx.Rollback()
-	// In-Tx FOR UPDATE status re-read (B1a): a session finishing after the
-	// pre-read rolls the replace-set back instead of landing the writes.
-	okE, err := s.lockSessionEditable(ctx, tx, c, school, sid)
-	if err != nil {
-		return err
-	}
-	if !okE {
-		return nil // NOT_FOUND / SESSION_LOCKED already written; rolled back
-	}
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM report_missions
-		 WHERE session_id = ? AND session_topic_id = ? AND child_id = ?`,
-		sid, stid, cid); err != nil {
-		return failDB(c, err)
-	}
-	for _, p := range picks {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO report_missions
-			 (session_id, session_topic_id, child_id, mission_id,
-			  mission_name_snap, school_id)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			sid, stid, cid, p.id, p.name, school); err != nil {
-			return failDB(c, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return failDB(c, err)
-	}
-
-	s.publish(school, Frame{
-		Entity: "mission-pick.changed", SessionID: &sid, ChildID: cid, Stid: stid,
-		Action: "updated",
-	})
-	// The pick changes what the public report shows (02 §2c public
-	// report.changed covers "mission change in that child+session").
-	s.publishPublic(Frame{
-		Entity: "report.changed", SchoolID: school,
-		SessionID: &sid, ChildID: cid, Stid: stid, Action: "updated",
-	})
+	s.publishMissionPicksSaved(school, sid, stid, cid)
 	return ok(c, s.missionPicks(ctx, sid, stid, cid))
 }
 
@@ -702,7 +771,7 @@ func (s *Server) readNarrative(ctx context.Context, sid, stid, cid int64) *narra
 	return &n
 }
 
-// starLabel maps 1..4 to the BB/MB/BSH/BSB labels of prompts/system.md.
+// starLabel maps 1..4 to the BB/MB/BSH/BSB labels of prompts/narrative/system.md.
 func starLabel(stars int) string {
 	switch stars {
 	case 1:
@@ -716,10 +785,238 @@ func starLabel(stars int) string {
 	}
 }
 
-// handleNarrativePost — POST P/narrative (idempotent): gather snapshot +
-// stars + notes (empty → NOTHING_TO_NARRATE), call Gemini OUTSIDE any Tx
-// (15 s, W1); error → 200 AI_FAILED (old kept, nothing written); success →
-// single-row upsert (UNIQUE(session, topic, child)) + publish pair.
+// ---------------------------------------------------------------------------
+// Narrative generation — shared gates, prompt context and persistence behind
+// BOTH POST P/narrative and POST P/narrative/stream. One implementation per
+// phase keeps the two endpoints from drifting on gates or prompt content.
+// ---------------------------------------------------------------------------
+
+// narrativeContext holds the {{Vars}} filled by both Gemini paths.
+// Assessments are pre-formatted prompt lines with explicit labeled fields.
+type narrativeContext struct {
+	ChildName   string
+	ChildAge    int
+	SessionName string
+	TopicName   string
+	SessionDate string
+	Assessments string
+}
+
+// narrativeCodeMessage is the single code→message map for narrative failures
+// (msgForCode's default would mislabel NOTHING_TO_NARRATE / AI_FAILED).
+func narrativeCodeMessage(code string) string {
+	switch code {
+	case CodeNotFound:
+		return MsgNotFound
+	case CodeChildInactive:
+		return MsgChildInactive
+	case CodeSessionLocked:
+		return MsgSessionLocked
+	case CodeNothingToNarrate:
+		return MsgNothingToNarrate
+	case CodeAIFailed:
+		return MsgAIFailed
+	default:
+		return msgForCode(code)
+	}
+}
+
+// narrativeID parses an SSE route id without writing a JSON envelope (the
+// stream's failures must be SSE error events, never c.JSON bodies).
+func narrativeID(raw string) (int64, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	for i := range len(raw) {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id == 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+// gatherNarrativeContext runs the EXACT gate chain of the non-stream route and
+// builds the shared prompt context. code != "" = business failure (message via
+// narrativeCodeMessage); err != nil = DB failure (caller maps via failDB).
+func (s *Server) gatherNarrativeContext(ctx context.Context, school, sid, stid, cid, userID int64, role string) (*narrativeContext, string, string, error) {
+	code, err := s.requirePChild(ctx, sid, cid, userID, role)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if code != "" {
+		return nil, code, narrativeCodeMessage(code), nil
+	}
+	if code, err := s.photoScope(ctx, sid, stid, school); err != nil {
+		return nil, "", "", err
+	} else if code != "" {
+		return nil, code, narrativeCodeMessage(code), nil
+	}
+
+	// Context rows: child + session/topic snapshots (prompt vars).
+	var childName string
+	var childAge int
+	var active bool
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT name, age, is_active FROM children WHERE id = ? AND school_id = ?`,
+		cid, school).Scan(&childName, &childAge, &active); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, CodeNotFound, MsgNotFound, nil
+		}
+		return nil, "", "", err
+	}
+	if !active {
+		return nil, CodeChildInactive, MsgChildInactive, nil
+	}
+	var sessionName, topicName string
+	var sDate time.Time
+	sTCond, sTArgs := schoolCond(school, "s.school_id")
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT s.name, s.date, st.topic_name_snap
+		 FROM sessions s JOIN session_topics st ON st.id = ? AND st.session_id = s.id
+		 WHERE s.id = ?`+sTCond,
+		append([]any{stid, sid}, sTArgs...)...).
+		Scan(&sessionName, &sDate, &topicName); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, CodeNotFound, MsgNotFound, nil
+		}
+		return nil, "", "", err
+	}
+
+	// Pre-read orders the gates only; the authoritative check re-runs
+	// FOR UPDATE inside the write Tx (B1a — no TOCTOU window).
+	status, err := s.scopedStatus(ctx, sid, school)
+	if err == sql.ErrNoRows {
+		return nil, CodeNotFound, MsgNotFound, nil
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !sessionReportEditable(status) { // OPENED or FINISHED (decision 75)
+		return nil, CodeSessionLocked, MsgSessionLocked, nil
+	}
+
+	// Assessment block (empty → NOTHING_TO_NARRATE). Every line spells out
+	// the activity, star count, derived level label and facilitator note so
+	// the model cannot confuse "3/4" with a letter grade.
+	aTCond, aTArgs := schoolCond(school, "a.school_id")
+	aRows, err := s.db.QueryContext(ctx,
+		`SELECT sa.activity_name_snap, a.stars, a.note
+		 FROM assessments a
+		 JOIN session_activities sa ON sa.id = a.session_activity_id
+		 WHERE a.session_id = ? AND a.child_id = ? AND sa.session_topic_id = ?`+
+			aTCond+` ORDER BY sa.sort_order, sa.id`,
+		append([]any{sid, cid, stid}, aTArgs...)...)
+	if err != nil {
+		return nil, "", "", err
+	}
+	var lines []string
+	for aRows.Next() {
+		var name string
+		var stars int
+		var note sql.NullString
+		if err := aRows.Scan(&name, &stars, &note); err != nil {
+			aRows.Close()
+			return nil, "", "", err
+		}
+		n := "-"
+		if note.Valid && strings.TrimSpace(note.String) != "" {
+			n = strings.ReplaceAll(strings.TrimSpace(note.String), "\n", " ")
+		}
+		lines = append(lines, "- Kegiatan: "+name+" | Bintang: "+strconv.Itoa(stars)+
+			"/4 | Tingkat: "+starLabel(stars)+" | Catatan fasilitator: "+n)
+	}
+	if err := aRows.Err(); err != nil {
+		aRows.Close()
+		return nil, "", "", err
+	}
+	aRows.Close()
+	if len(lines) == 0 {
+		return nil, CodeNothingToNarrate, MsgNothingToNarrate, nil
+	}
+	return &narrativeContext{
+		ChildName:   childName,
+		ChildAge:    childAge,
+		SessionName: sessionName,
+		TopicName:   topicName,
+		SessionDate: fmtDate(sDate),
+		Assessments: strings.Join(lines, "\n"),
+	}, "", "", nil
+}
+
+// lockNarrativeEditable is the in-Tx FOR UPDATE counterpart of the pre-read,
+// WITHOUT writing an envelope to c (the SSE handler needs an error event).
+func (s *Server) lockNarrativeEditable(ctx context.Context, tx *sql.Tx, school, sid int64) (string, error) {
+	tcond, targs := schoolCond(school, "school_id")
+	var status string
+	err := tx.QueryRowContext(ctx,
+		`SELECT status FROM sessions WHERE id = ?`+tcond+` FOR UPDATE`,
+		append([]any{sid}, targs...)...).Scan(&status)
+	if err == sql.ErrNoRows {
+		return CodeNotFound, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !sessionReportEditable(status) {
+		return CodeSessionLocked, nil
+	}
+	return "", nil
+}
+
+// saveNarrative upserts inside ONE Tx guarded by lockNarrativeEditable and
+// reads the stored row back. code != "" = gate failure, err != nil = DB fault.
+// Publishing is the caller's job so it happens only after a committed write.
+func (s *Server) saveNarrative(ctx context.Context, school, sid, stid, cid, userID int64, text, model string) (*narrativeJSON, string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback()
+	if code, err := s.lockNarrativeEditable(ctx, tx, school, sid); err != nil {
+		return nil, "", err
+	} else if code != "" {
+		return nil, code, nil
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO narratives
+		 (session_id, session_topic_id, child_id, school_id, text, model,
+		  generated_at, generated_by)
+		 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+		 ON DUPLICATE KEY UPDATE
+		   text = VALUES(text), model = VALUES(model),
+		   generated_at = CURRENT_TIMESTAMP, generated_by = VALUES(generated_by)`,
+		sid, stid, cid, school, text, model, userID); err != nil {
+		return nil, "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, "", err
+	}
+	narr := s.readNarrative(ctx, sid, stid, cid)
+	if narr == nil {
+		return nil, "", sql.ErrNoRows
+	}
+	return narr, "", nil
+}
+
+// publishNarrativeSaved fans out the auth + public signal pair after a commit.
+func (s *Server) publishNarrativeSaved(school, sid, stid, cid int64) {
+	s.publish(school, Frame{
+		Entity: "narrative.changed", SessionID: &sid, ChildID: cid, Stid: stid,
+		Action: "updated",
+	})
+	s.publishPublic(Frame{
+		Entity: "report.changed", SchoolID: school,
+		SessionID: &sid, ChildID: cid, Stid: stid, Action: "updated",
+	})
+}
+
+// handleNarrativePost — POST P/narrative (idempotent): shared gates/context,
+// one Gemini call OUTSIDE any Tx (15 s); error → 200 AI_FAILED (old kept),
+// success → the shared guarded upsert + publish pair.
 func (s *Server) handleNarrativePost(c fiber.Ctx) error {
 	sid, okS := idParam(c, "sid")
 	if !okS {
@@ -743,149 +1040,197 @@ func (s *Server) handleNarrativePost(c fiber.Ctx) error {
 		ctx, cancel := dbCtx(c)
 		defer cancel()
 
-		code, err := s.requirePChild(ctx, sid, cid, u.ID, u.Role)
+		nctx, code, msg, err := s.gatherNarrativeContext(ctx, school, sid, stid, cid, u.ID, u.Role)
 		if err != nil {
 			return failDB(c, err)
 		}
 		if code != "" {
-			return fail(c, code, msgForCode(code))
-		}
-		if code, err := s.photoScope(ctx, sid, stid, school); err != nil {
-			return failDB(c, err)
-		} else if code != "" {
-			return fail(c, code, msgForCode(code))
+			return fail(c, code, msg)
 		}
 
-		// Context rows: child + session/topic snapshots (prompt vars).
-		var childName string
-		var childAge int
-		var active bool
-		if err := s.db.QueryRowContext(ctx,
-			`SELECT name, age, is_active FROM children WHERE id = ? AND school_id = ?`,
-			cid, school).Scan(&childName, &childAge, &active); err != nil {
-			if err == sql.ErrNoRows {
-				return fail(c, CodeNotFound, MsgNotFound)
-			}
-			return failDB(c, err)
-		}
-		if !active {
-			return fail(c, CodeChildInactive, MsgChildInactive)
-		}
-		var sessionName, topicName string
-		var sDate time.Time
-		sTCond, sTArgs := schoolCond(school, "s.school_id")
-		if err := s.db.QueryRowContext(ctx,
-			`SELECT s.name, s.date, st.topic_name_snap
-			 FROM sessions s JOIN session_topics st ON st.id = ? AND st.session_id = s.id
-			 WHERE s.id = ?`+sTCond,
-			append([]any{stid, sid}, sTArgs...)...).
-			Scan(&sessionName, &sDate, &topicName); err != nil {
-			if err == sql.ErrNoRows {
-				return fail(c, CodeNotFound, MsgNotFound)
-			}
-			return failDB(c, err)
-		}
-		sessionDate := fmtDate(sDate)
-
-		// Pre-read orders the gates only; the authoritative check re-runs
-		// FOR UPDATE inside the write Tx below (B1a — no TOCTOU window).
-		status, err := s.scopedStatus(ctx, sid, school)
-		if err == sql.ErrNoRows {
-			return fail(c, CodeNotFound, MsgNotFound)
-		}
-		if err != nil {
-			return failDB(c, err)
-		}
-		if status != "OPENED" { // same guard as assessment (FL-12)
-			return fail(c, CodeSessionLocked, MsgSessionLocked)
-		}
-
-		// Gather the assessment block (empty → NOTHING_TO_NARRATE).
-		aTCond, aTArgs := schoolCond(school, "a.school_id")
-		aRows, err := s.db.QueryContext(ctx,
-			`SELECT sa.activity_name_snap, a.stars, a.note
-			 FROM assessments a
-			 JOIN session_activities sa ON sa.id = a.session_activity_id
-			 WHERE a.session_id = ? AND a.child_id = ? AND sa.session_topic_id = ?`+
-				aTCond+` ORDER BY sa.sort_order, sa.id`,
-			append([]any{sid, cid, stid}, aTArgs...)...)
-		if err != nil {
-			return failDB(c, err)
-		}
-		var lines []string
-		for aRows.Next() {
-			var name string
-			var stars int
-			var note sql.NullString
-			if err := aRows.Scan(&name, &stars, &note); err != nil {
-				aRows.Close()
-				return failDB(c, err)
-			}
-			line := "- " + name + ": " + strconv.Itoa(stars) + "/4 (" + starLabel(stars) + ")"
-			if note.Valid && note.String != "" {
-				line += " — " + note.String
-			}
-			lines = append(lines, line)
-		}
-		if err := aRows.Err(); err != nil {
-			aRows.Close()
-			return failDB(c, err)
-		}
-		aRows.Close()
-		if len(lines) == 0 {
-			return fail(c, CodeNothingToNarrate, MsgNothingToNarrate)
-		}
-
-		// One Gemini call, outside any Tx (15 s budget).
-		text, aiErr := s.generateNarrative(childName, childAge, sessionName,
-			topicName, sessionDate, strings.Join(lines, "\n"))
+		// Gemini call(s), outside any Tx (15 s per model attempt): the
+		// round-robin fallback tries other 3.x/4.x models if one is busy.
+		text, model, aiErr := s.generateNarrativeWithModel(nctx.ChildName, nctx.ChildAge, nctx.SessionName,
+			nctx.TopicName, nctx.SessionDate, nctx.Assessments)
 		if aiErr != nil {
 			slog.Error("gemini narrative", "err", aiErr, "session_id", sid, "child_id", cid)
 			return fail(c, CodeAIFailed, MsgAIFailed) // old narrative kept
 		}
 
-		// Single-row upsert inside ONE Tx, gated by the in-Tx FOR UPDATE
-		// status re-read (B1a): a session finishing during the AI call rolls
-		// this write back (the old narrative stays).
-		tx, err := s.db.BeginTx(ctx, nil)
+		// A status leaving the writable set during the AI call rolls this
+		// write back (B1a): the old narrative stays.
+		narr, code, err := s.saveNarrative(ctx, school, sid, stid, cid, u.ID, text, model)
 		if err != nil {
 			return failDB(c, err)
 		}
-		defer tx.Rollback()
-		okL, err := s.lockSessionOpen(ctx, tx, c, school, sid)
-		if err != nil {
-			return err
+		if code != "" {
+			return fail(c, code, narrativeCodeMessage(code))
 		}
-		if !okL {
-			return nil // NOT_FOUND / SESSION_LOCKED already written; rolled back
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO narratives
-			 (session_id, session_topic_id, child_id, school_id, text, model,
-			  generated_at, generated_by)
-			 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
-			 ON DUPLICATE KEY UPDATE
-			   text = VALUES(text), model = VALUES(model),
-			   generated_at = CURRENT_TIMESTAMP, generated_by = VALUES(generated_by)`,
-			sid, stid, cid, school, text, s.cfg.GeminiModel, u.ID); err != nil {
-			return failDB(c, err)
-		}
-		if err := tx.Commit(); err != nil {
-			return failDB(c, err)
-		}
-		narr := s.readNarrative(ctx, sid, stid, cid)
-		if narr == nil {
-			return failDB(c, sql.ErrNoRows)
-		}
-		s.publish(school, Frame{
-			Entity: "narrative.changed", SessionID: &sid, ChildID: cid, Stid: stid,
-			Action: "updated",
-		})
-		s.publishPublic(Frame{
-			Entity: "report.changed", SchoolID: school,
-			SessionID: &sid, ChildID: cid, Stid: stid, Action: "updated",
-		})
+		s.publishNarrativeSaved(school, sid, stid, cid)
 		return ok(c, narr)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// POST P/narrative/stream — server-side streaming with automatic save.
+// ---------------------------------------------------------------------------
+
+// narrativeEmitter writes the three allowed SSE events. Every event ends with
+// a blank line and is flushed immediately. Write errors are intentionally
+// ignored: a client disconnect must never abort the authoritative DB write.
+type narrativeEmitter struct{ w *bufio.Writer }
+
+func (e narrativeEmitter) event(name string, data any) {
+	body, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(e.w, "event: %s\ndata: %s\n\n", name, body)
+	_ = e.w.Flush()
+}
+
+// claimNarrativeStream enforces the idempotency key with the SAME (school,
+// route, key) convention as idempotent(). The stored response is audit-only:
+// a duplicate is NEVER replayed as an SSE stream.
+func (s *Server) claimNarrativeStream(ctx context.Context, school int64, route, key string) (string, error) {
+	if school == 0 || key == "" || len(key) > 64 {
+		return CodeValidation, nil
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM idempotency_keys
+		 WHERE school_id = ? AND route = ? AND idem_key = ? AND created_at < NOW() - INTERVAL 24 HOUR`,
+		school, route, key); err != nil {
+		return "", err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO idempotency_keys (school_id, route, idem_key, response) VALUES (?, ?, ?, NULL)`,
+		school, route, key); err != nil {
+		if isDuplicateErr(err) {
+			return "IN_PROGRESS", nil
+		}
+		return "", err
+	}
+	return "", nil
+}
+
+// recordNarrativeStreamClaim stores the final JSON result for audit/dedupe
+// after the narrative has been committed. It is not replayed as SSE.
+func (s *Server) recordNarrativeStreamClaim(school int64, route, key string, narr *narrativeJSON) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	body, err := json.Marshal(fiber.Map{"data": narr})
+	if err != nil {
+		return
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE idempotency_keys SET response = ? WHERE school_id = ? AND route = ? AND idem_key = ?`,
+		string(body), school, route, key); err != nil {
+		slog.Error("stream idempotency record failed", "err", err, "route", route)
+		s.releaseClaim(school, route, key)
+	}
+}
+
+// handleNarrativeStream — POST P/narrative/stream (SSE): delta → done/error.
+// The DB row is committed BEFORE the terminal done event, so a disconnected
+// client never prevents the automatic save.
+func (s *Server) handleNarrativeStream(c fiber.Ctx) error {
+	rawSID, rawSTID, rawCID := c.Params("sid"), c.Params("stid"), c.Params("cid")
+	school, _ := c.Locals(kvSchool).(int64)
+	u, _ := c.Locals(kvUser).(*userRow)
+	key := c.Get("X-Idempotency-Key")
+	route := "POST " + c.Path()
+
+	// Claim synchronously: a concurrent duplicate must be detected before
+	// any Gemini work starts. Failures still travel as SSE error events.
+	var userID int64
+	var role string
+	if u != nil {
+		userID, role = u.ID, u.Role
+	}
+	claimCtx, claimCancel := dbCtx(c)
+	claimCode, claimErr := s.claimNarrativeStream(claimCtx, school, route, key)
+	claimCancel()
+
+	// All values used below are captured here: the Fiber ctx must not be
+	// touched after SendStreamWriter hands the body to the stream writer.
+	c.Set(fiber.HeaderContentType, fiber.MIMETextEventStream)
+	c.Set(fiber.HeaderCacheControl, "no-cache")
+	c.Set(fiber.HeaderConnection, "keep-alive")
+	c.Set("X-Accel-Buffering", "no")
+	c.Status(200)
+	c.Abandon()
+
+	return c.SendStreamWriter(func(w *bufio.Writer) {
+		em := narrativeEmitter{w: w}
+		failStream := func(code, message string) {
+			em.event("error", fiber.Map{"code": code, "message": message})
+			s.releaseClaim(school, route, key)
+		}
+
+		if claimErr != nil {
+			slog.Error("stream idem claim", "err", claimErr, "route", route)
+			failStream(CodeDBUnavailable, MsgDBUnavailable)
+			return
+		}
+		if claimCode != "" {
+			message := narrativeCodeMessage(claimCode)
+			if claimCode == "IN_PROGRESS" {
+				message = "request already in progress"
+			}
+			// A duplicate belongs to the first request: never release its claim.
+			em.event("error", fiber.Map{"code": claimCode, "message": message})
+			return
+		}
+
+		sid, okS := narrativeID(rawSID)
+		stid, okT := narrativeID(rawSTID)
+		cid, okC := narrativeID(rawCID)
+		if !okS || !okT || !okC {
+			failStream(CodeNotFound, MsgNotFound)
+			return
+		}
+
+		streamCtx := context.Background()
+		gateCtx, cancelGate := context.WithTimeout(streamCtx, 5*time.Second)
+		nctx, code, msg, err := s.gatherNarrativeContext(gateCtx, school, sid, stid, cid, userID, role)
+		cancelGate()
+		if err != nil {
+			slog.Error("narrative stream gates", "err", err, "session_id", sid, "child_id", cid)
+			failStream(CodeDBUnavailable, MsgDBUnavailable)
+			return
+		}
+		if code != "" {
+			failStream(code, msg)
+			return
+		}
+
+		text, model, aiErr := s.streamNarrativeWithModel(nctx.ChildName, nctx.ChildAge, nctx.SessionName,
+			nctx.TopicName, nctx.SessionDate, nctx.Assessments, func(chunk string) error {
+				em.event("delta", fiber.Map{"text": chunk})
+				return nil // never fail the generation on a client-side write error
+			})
+		if aiErr != nil {
+			slog.Error("gemini narrative stream", "err", aiErr, "session_id", sid, "child_id", cid)
+			failStream(CodeAIFailed, MsgAIFailed) // old narrative kept
+			return
+		}
+
+		// Commit FIRST, publish and emit done only afterwards.
+		saveCtx, cancelSave := context.WithTimeout(streamCtx, 5*time.Second)
+		narr, code, err := s.saveNarrative(saveCtx, school, sid, stid, cid, userID, text, model)
+		cancelSave()
+		if err != nil {
+			slog.Error("narrative stream save", "err", err, "session_id", sid, "child_id", cid)
+			failStream(CodeDBUnavailable, MsgDBUnavailable)
+			return
+		}
+		if code != "" {
+			failStream(code, narrativeCodeMessage(code))
+			return
+		}
+		s.publishNarrativeSaved(school, sid, stid, cid)
+		s.recordNarrativeStreamClaim(school, route, key, narr)
+		em.event("done", fiber.Map{"narrative": narr})
 	})
 }
 
@@ -944,18 +1289,19 @@ func (s *Server) handleNarrativePatch(c fiber.Ctx) error {
 	if err != nil {
 		return failDB(c, err)
 	}
-	if status != "OPENED" { // same guard as generate (FL-12)
+	if !sessionReportEditable(status) { // same guard as generate (decision 75)
 		return fail(c, CodeSessionLocked, MsgSessionLocked)
 	}
 
 	// Single-row upsert inside ONE Tx, gated by the in-Tx FOR UPDATE status
-	// re-read (B1a): a session finishing after the pre-read rolls this back.
+	// re-read (B1a): a status leaving the writable set after the pre-read
+	// rolls this back.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return failDB(c, err)
 	}
 	defer tx.Rollback()
-	okL, err := s.lockSessionOpen(ctx, tx, c, school, sid)
+	okL, err := s.lockSessionEditable(ctx, tx, c, school, sid)
 	if err != nil {
 		return err
 	}

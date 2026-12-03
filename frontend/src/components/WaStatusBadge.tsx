@@ -8,12 +8,13 @@
  * (design 2026-11-09); ADMIN keeps the badge and its popover but the click is
  * inert. Status is never colour-only: the text always names the state.
  */
-import { useEffect, useState } from 'react'
-import { Badge, Button, Popover } from 'antd'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Badge, Button } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { registerSignal } from '../lib/stream'
+import InfoPopover from './InfoPopover'
 import WaConnectModal from './WaConnectModal'
 
 interface WaStatus {
@@ -30,6 +31,28 @@ export default function WaStatusBadge() {
   const [detail, setDetail] = useState<WaStatus | 'error' | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
   const isSA = user?.role === 'SA'
+  // React's useId may contain ':' — strip it so the id is a plain, stable
+  // attribute value (no CSS selector escaping needed in tests or CSS).
+  const lockReasonId = `kv-wa-lock-${useId().replace(/:/g, '')}`
+  const lockReason = t('wa.adminOnly')
+  const badgeRef = useRef<HTMLButtonElement | null>(null)
+
+  // rc-tooltip clones its trigger and overwrites `aria-describedby` with the
+  // popover's own id. Re-attach the locked reason after every render so an
+  // ADMIN gets the gating reason announced alongside the detail description.
+  useEffect(() => {
+    const badge = badgeRef.current
+    if (!badge) return
+    const ids = (badge.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+    const attached = ids.includes(lockReasonId)
+    if (!isSA && !attached) {
+      badge.setAttribute('aria-describedby', [...ids, lockReasonId].join(' '))
+    } else if (isSA && attached) {
+      const remaining = ids.filter((id) => id !== lockReasonId)
+      if (remaining.length) badge.setAttribute('aria-describedby', remaining.join(' '))
+      else badge.removeAttribute('aria-describedby')
+    }
+  })
 
   useEffect(
     () =>
@@ -101,24 +124,26 @@ export default function WaStatusBadge() {
 
   return (
     <>
-      <Popover
-        content={popoverBody()}
-        trigger={['hover', 'focus']}
-        onOpenChange={openDetail}
-      >
+      <InfoPopover content={popoverBody()} onOpen={openDetail}>
         <Button
+          ref={badgeRef}
           className={`kv-wa ${stateClass}${isSA ? '' : ' is-locked'}`}
           aria-label={`${t('wa.title')}: ${label}`}
           aria-disabled={!isSA}
-          title={isSA ? undefined : t('wa.adminOnly')}
+          aria-describedby={isSA ? undefined : lockReasonId}
           onClick={() => {
             if (isSA) setConnectOpen(true)
           }}
         >
-          <Badge className="kv-wa__badge" status={dotStatus} />
+          <Badge status={dotStatus} />
           <span>{label}</span>
+          {isSA ? null : (
+            <span id={lockReasonId} className="kv-sr-only">
+              {lockReason}
+            </span>
+          )}
         </Button>
-      </Popover>
+      </InfoPopover>
       <WaConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
     </>
   )

@@ -64,6 +64,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -378,16 +379,24 @@ func (s *Server) lockSessionStatus(ctx context.Context, tx *sql.Tx, c fiber.Ctx,
 	return status, true, nil
 }
 
-// lockSessionEditable is the DRAFT/OPENED gate used by mutations that remain
-// writable while a session is open (mission picks). FINISHED →
-// SESSION_LOCKED. It is deliberately NOT the gate for group/participant
-// structure: those are DRAFT-only (lockSessionDraft).
+// sessionReportEditable is the single source of truth for report-content
+// writes (narrative generate + manual edit, mission picks). Decision 75:
+// those rows stay editable after a session is closed, so OPENED and FINISHED
+// are writable; DRAFT is not (a report is composed only once the session has
+// opened). Group/participant structure is separate (lockSessionDraft).
+func sessionReportEditable(status string) bool {
+	return status == "OPENED" || status == "FINISHED"
+}
+
+// lockSessionEditable is the in-Tx FOR UPDATE counterpart of
+// sessionReportEditable. false = NOT_FOUND or SESSION_LOCKED already written
+// to the envelope; the caller rolls back.
 func (s *Server) lockSessionEditable(ctx context.Context, tx *sql.Tx, c fiber.Ctx, school, sid int64) (bool, error) {
 	status, ok, err := s.lockSessionStatus(ctx, tx, c, school, sid)
 	if !ok || err != nil {
 		return false, err
 	}
-	if status == "FINISHED" {
+	if !sessionReportEditable(status) {
 		return false, fail(c, CodeSessionLocked, MsgSessionLocked)
 	}
 	return true, nil
@@ -421,6 +430,9 @@ func (s *Server) RegisterSessions(api fiber.Router) {
 
 	api.Get("/sessions", s.authed(), s.handleSessionList)
 	api.Post("/sessions", s.authed("SA", "ADMIN"), s.handleSessionCreate)
+	// Static path before /sessions/:sid — uploads the OPTIONAL second brand
+	// logo BEFORE create so the session row is written once, with its logo.
+	api.Post("/sessions/logo", s.authed("SA", "ADMIN"), s.handleSessionLogoUpload)
 	api.Get("/sessions/:sid", s.authed(), s.handleSessionDetail)
 	api.Patch("/sessions/:sid", s.authed("SA", "ADMIN"), s.handleSessionPatch)
 	api.Delete("/sessions/:sid", s.authed("SA", "ADMIN"), s.handleSessionDelete)
@@ -575,7 +587,44 @@ type createSessionReq struct {
 	StartTime   string       `json:"start_time"`
 	EndTime     string       `json:"end_time"`
 	Location    string       `json:"location"`
+	LogoPath    string       `json:"logo_path"`
 	Groups      []groupInput `json:"groups"`
+}
+
+// validSessionLogoPath accepts ONLY a path this server itself could have
+// written through storeImage for the caller's school. The client echoes the
+// upload response back on create; without this gate a crafted payload could
+// point the report at any file under the upload root (path traversal,
+// cross-school reads). Shape: <school>/session-logos/<32hex>.<jpg|jpeg|png>.
+func validSessionLogoPath(p string, school int64) bool {
+	if p == "" || len(p) > 512 || strings.Contains(p, `\`) ||
+		strings.Contains(p, "..") || strings.HasPrefix(p, "/") {
+		return false
+	}
+	parts := strings.Split(p, "/")
+	if len(parts) != 3 || parts[1] != "session-logos" {
+		return false
+	}
+	owner, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || owner != school {
+		return false
+	}
+	name := parts[2]
+	dot := strings.LastIndexByte(name, '.')
+	if dot != 32 {
+		return false
+	}
+	for _, ch := range name[:dot] {
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	switch strings.ToLower(name[dot+1:]) {
+	case "jpg", "jpeg", "png":
+		return true
+	default:
+		return false
+	}
 }
 
 // handleSessionCreate — ONE Tx: eligibility + snapshot + groups + members;
@@ -602,6 +651,10 @@ func (s *Server) handleSessionCreate(c fiber.Ctx) error {
 		return fail(c, CodeValidation, MsgValidation)
 	}
 	if !validTimeRange(req.StartTime, req.EndTime) {
+		return fail(c, CodeValidation, MsgValidation)
+	}
+	req.LogoPath = strings.TrimSpace(req.LogoPath)
+	if req.LogoPath != "" && !validSessionLogoPath(req.LogoPath, school) {
 		return fail(c, CodeValidation, MsgValidation)
 	}
 	for i := range req.Groups {
@@ -659,10 +712,10 @@ func (s *Server) handleSessionCreate(c fiber.Ctx) error {
 		res, err := tx.ExecContext(ctx,
 			`INSERT INTO sessions
 			 (school_id, program_id, program_name_snap, name, description, date,
-			  start_time, end_time, location, status, created_by)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
+			  start_time, end_time, location, logo_path, status, created_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
 			school, req.ProgramID, progName, name, toNull(req.Description), req.Date,
-			toNull(req.StartTime), toNull(req.EndTime), loc, u.ID)
+			toNull(req.StartTime), toNull(req.EndTime), loc, toNull(req.LogoPath), u.ID)
 		if err != nil {
 			return failDB(c, err)
 		}
@@ -885,6 +938,37 @@ func (s *Server) handleSessionCreate(c fiber.Ctx) error {
 			}
 		}
 		return ok(c, fiber.Map{"session_id": sid})
+	})
+}
+
+// handleSessionLogoUpload stores the OPTIONAL second brand logo before the
+// session row exists, so create stays a single atomic transaction. The client
+// echoes the returned relative `path` back as `logo_path` on POST /sessions;
+// validSessionLogoPath re-checks it (school + storeImage shape) before the
+// row is written. An abandoned upload is swept by the janitor like any other
+// unreferenced file. Response: {data:{path}} — never a public /uploads URL.
+func (s *Server) handleSessionLogoUpload(c fiber.Ctx) error {
+	school, okT := requireSchool(c)
+	if !okT {
+		return nil
+	}
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return fail(c, CodeValidation, MsgValidation)
+	}
+	return s.idempotent(c, "POST /api/sessions/logo", func() error {
+		src, err := fh.Open()
+		if err != nil {
+			return fail(c, CodeValidation, MsgValidation)
+		}
+		defer src.Close()
+		rel, err := s.storeImage(
+			strconv.FormatInt(school, 10)+"/session-logos",
+			src, fh.Header.Get("Content-Type"))
+		if err != nil {
+			return failStore(c, err)
+		}
+		return ok(c, fiber.Map{"path": rel})
 	})
 }
 

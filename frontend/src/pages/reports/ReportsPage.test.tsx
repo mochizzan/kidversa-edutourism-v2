@@ -23,12 +23,12 @@ import type { RouteObject } from 'react-router'
 const mocks = vi.hoisted(() => ({ exportReport: vi.fn(async () => undefined) }))
 vi.mock('../../report/export', () => ({ exportReport: mocks.exportReport }))
 
-const ROUTE = '/sessions/1/reports/topics/3/children/2'
+const ROUTE = '/reports/1/topics/3/children/2'
 
 const ROUTES: RouteObject[] = [
-  { path: '/sessions/:sid/reports/topics/:stid/children/:cid', element: <ReportsPage /> },
-  { path: '/sessions/:sid/reports/topics/:stid', element: <div>Peserta topik</div> },
-  { path: '/sessions/:sid/reports/topics', element: <div>Daftar topik</div> },
+  { path: '/reports/:sid/topics/:stid/children/:cid', element: <ReportsPage /> },
+  { path: '/reports/:sid/topics/:stid', element: <div>Peserta topik</div> },
+  { path: '/reports/:sid/topics', element: <div>Daftar topik</div> },
   { path: '/reports', element: <div>Daftar rapor</div> },
 ]
 
@@ -94,7 +94,7 @@ describe('reports readiness gate', () => {
     renderApp(null, {
       routes: [
         {
-          path: '/sessions/:sid/reports/topics/:stid/children/:cid',
+          path: '/reports/:sid/topics/:stid/children/:cid',
           element: (
             <>
               <StreamGate />
@@ -139,7 +139,7 @@ describe('reports page interactions', () => {
     const user = userEvent.setup()
     renderApp(null, {
       routes: ROUTES,
-      route: '/sessions/1/reports/topics/99/children/2',
+      route: '/reports/1/topics/99/children/2',
       session: ADMIN_SESSION(),
     })
 

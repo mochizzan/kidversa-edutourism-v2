@@ -67,6 +67,7 @@ import {
   useProgramOptions,
   type NameOption,
 } from '../masters/shared'
+import '../admin/admin.css'
 
 interface Topic {
   id: number

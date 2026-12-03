@@ -15,9 +15,9 @@
  * that can still be sent.
  *
  * Resend semantics (FL-11): still-PENDING → same token re-sent (`resent`);
- * already decided → `{decision, resent:false}` info (link unchanged, no WA);
- * FINISHED → button hidden, SESSION_LOCKED still handled as a toast.
- * SSE `consent.changed` → same-params refetch.
+ * already decided → `{decision, resent:false}` info (link unchanged, no WA).
+ * Send is allowed in every session status (DRAFT/OPENED/FINISHED); only the
+ * responder's decision closes a row. SSE `consent.changed` → same-params refetch.
  */
 import { useEffect, useState } from 'react'
 import { Alert, App as AntApp, Button, Flex, Select, Space, Typography } from 'antd'
@@ -46,6 +46,7 @@ import {
 } from '../../lib/session-contracts'
 import { ConsentTag } from '../sessions/controls'
 import { useSessionDetail } from '../sessions/shared'
+import './consent-list-touch.css'
 
 interface BulkItemResult {
   child_id: number
@@ -86,8 +87,7 @@ export default function ConsentListPage() {
     ['consent.changed'],
   )
 
-  const canSend =
-    (user?.role === 'SA' || user?.role === 'ADMIN') && detail?.session.status !== 'FINISHED'
+  const canSend = user?.role === 'SA' || user?.role === 'ADMIN'
 
   // A page/filter change means a different set of checkboxes.
   useEffect(() => {
@@ -226,7 +226,7 @@ export default function ConsentListPage() {
   ]
 
   return (
-    <>
+    <div className="kv-consent-list">
       <PageHeader
         title={t('consent.title')}
         description={
@@ -296,6 +296,7 @@ export default function ConsentListPage() {
         <>
           {canSend && rows.length > 0 ? (
             <Flex
+              className="kv-consent-list__bulk"
               justify="space-between"
               align="center"
               gap="middle"
@@ -391,7 +392,7 @@ export default function ConsentListPage() {
         <p>{t('consent.sendSelectedBody')}</p>
         {sendError ? <SendErrorAlert error={sendError} /> : null}
       </ConfirmDialog>
-    </>
+    </div>
   )
 }
 

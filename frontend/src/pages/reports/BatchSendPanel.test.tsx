@@ -1,10 +1,10 @@
 /**
- * Session report matrix + batch WA send (F-12 / FL-13): the matrix renders,
- * chunks are ≤10 per request, per-item SENT/FAILED merge into the result
- * table with translated codes + copy fallbacks, whole-chunk failures mark
- * their items and stop, and retry re-sends ONLY the failed rows — an item
- * set that never got a per-item response replays under its ORIGINAL
- * idempotency key (06§3 same-key replay), never-posted sets mint fresh keys.
+ * Session report matrix + batch actions (F-12 / FL-13): one Actions menu holds
+ * Send, AI and Revoke Link. The matrix renders, sends still chunk ≤10 per
+ * request with per-item SENT/FAILED merge + copy fallbacks, whole-chunk
+ * failures keep their original idem key for a later re-selection, AI batch
+ * endpoints receive every selected row, and revoke gates on EVERY selected row
+ * carrying the link kind before firing parallel per-token POSTs.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -19,15 +19,18 @@ import { expectNotification, findAlert } from '../../test/toast'
 import { chooseOption, detailFixture, openDropdown, reportsRow, stubClipboard } from '../../test/helpers.cov-session'
 import type { ReportsRow } from '../../lib/session-contracts'
 
+type User = ReturnType<typeof userEvent.setup>
+type BatchItem = { child_id: number; session_topic_id: number }
+
 interface BatchCapture {
   chunkSizes: number[]
   idemKeys: string[]
-  bodies: Array<Array<{ child_id: number; session_topic_id: number }>>
+  bodies: Array<BatchItem[]>
 }
 
-function batchHandler(capture: BatchCapture, respond: (chunk: BatchCapture['bodies'][number], call: number) => Response) {
+function batchHandler(capture: BatchCapture, respond: (chunk: BatchItem[], call: number) => Response) {
   return http.post('/api/sessions/1/batch-send', async ({ request }) => {
-    const body = (await request.json()) as { items: BatchCapture['bodies'][number] }
+    const body = (await request.json()) as { items: BatchItem[] }
     capture.chunkSizes.push(body.items.length)
     capture.bodies.push(body.items)
     capture.idemKeys.push(request.headers.get('X-Idempotency-Key') ?? '')
@@ -56,7 +59,7 @@ function manyRows(count: number): ReportsRow[] {
 }
 
 /** SENT for even child ids, FAILED(WA_FAILED) for odds. */
-function alternatingRespond(chunk: BatchCapture['bodies'][number]) {
+function alternatingRespond(chunk: BatchItem[]) {
   return ok({
     items: chunk.map((item) => ({
       child_id: item.child_id,
@@ -65,6 +68,86 @@ function alternatingRespond(chunk: BatchCapture['bodies'][number]) {
       ...(item.child_id % 2 === 0 ? {} : { code: 'WA_FAILED' }),
     })),
   })
+}
+
+/* ---------- Actions-menu interaction helpers ---------- */
+
+const LABEL = {
+  actions: 'Aksi',
+  send: 'Kirim',
+  ai: 'AI',
+  narrative: 'Buat Narasi (AI)',
+  mission: 'Pilih Misi (AI)',
+  revoke: 'Cabut Tautan',
+  revokeGallery: 'Cabut Tautan Galeri',
+  revokeReport: 'Cabut Tautan Rapor',
+  noSelection: 'Pilih minimal satu siswa terlebih dahulu',
+  noReport: 'Setiap siswa terpilih harus memiliki tautan rapor',
+  noGallery: 'Setiap siswa terpilih harus memiliki tautan galeri',
+}
+
+function actionsTrigger(): HTMLElement {
+  return screen.getByRole('button', { name: LABEL.actions })
+}
+
+/** Disabled items add an sr-only reason to their label — exclude it when matching. */
+function menuItemText(node: HTMLElement): string {
+  const content = node.querySelector('.ant-dropdown-menu-title-content') ?? node
+  if (content.querySelector('.kv-sr-only') === null) return (content.textContent ?? '').trim()
+  const clean = content.cloneNode(true) as HTMLElement
+  clean.querySelectorAll('.kv-sr-only').forEach((reason) => reason.remove())
+  return (clean.textContent ?? '').trim()
+}
+
+/** Menu items keep their portal in the DOM after close — take the newest. */
+function menuItemByText(label: string, exact = false): HTMLElement | undefined {
+  const nodes = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.ant-dropdown-menu-item, .ant-dropdown-menu-submenu-title',
+    ),
+  )
+  return nodes.findLast((node) => {
+    const text = menuItemText(node)
+    return exact ? text === label : text.startsWith(label)
+  })
+}
+
+async function findMenuItem(label: string, exact = false): Promise<HTMLElement> {
+  return waitFor(() => {
+    const item = menuItemByText(label, exact)
+    expect(item, `menu item "${label}"`).toBeTruthy()
+    return item as HTMLElement
+  })
+}
+
+async function openActions(user: User): Promise<void> {
+  await user.click(actionsTrigger())
+  await findMenuItem(LABEL.send, true)
+}
+
+async function openSubmenu(user: User, title: string, childLabel: string): Promise<void> {
+  await user.hover(await findMenuItem(title, true))
+  await findMenuItem(childLabel)
+}
+
+async function clickMenuItem(user: User, label: string, exact = false): Promise<void> {
+  await user.click(await findMenuItem(label, exact))
+}
+
+function expectDisabled(label: string, reason: string): void {
+  const item = menuItemByText(label)
+  expect(item, `disabled item "${label}"`).toBeTruthy()
+  // Gated items stay focusable (aria-disabled) so the reason is keyboard
+  // reachable; visual inertness is owned by the component's own class.
+  expect(item).toHaveClass('kv-actions-menu__item--disabled')
+  expect(item?.querySelector('[aria-disabled="true"]')).toBeTruthy()
+  expect(within(item as HTMLElement).getByText(reason)).toBeInTheDocument()
+}
+
+function expectEnabled(label: string): void {
+  const item = menuItemByText(label)
+  expect(item, `enabled item "${label}"`).toBeTruthy()
+  expect(item).not.toHaveClass('kv-actions-menu__item--disabled')
 }
 
 function LocationProbe() {
@@ -102,7 +185,7 @@ describe('batch send panel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Buka rapor' }))
     expect(screen.getByTestId('location')).toHaveTextContent(
-      '/sessions/1/reports/topics/3/children/2',
+      '/reports/1/topics/3/children/2',
     )
   })
 
@@ -128,15 +211,52 @@ describe('batch send panel', () => {
     screen.getByText('Aisyah Putri')
   })
 
-  it('renders the matrix rows and the empty selection hint', async () => {
+  it('renders the matrix rows and gates every action until a row is selected', async () => {
     server.use(...matrixHandler([reportsRow(2, 'Aisyah Putri'), reportsRow(3, 'Budi Santoso')]))
+    const user = userEvent.setup()
     renderApp(<BatchSendPanel sid="1" />)
 
     await screen.findByText('Aisyah Putri')
     screen.getByText('Budi Santoso')
     expect(screen.getAllByText('Penilaian lengkap')).toHaveLength(2)
     screen.getByText('Pilih minimal satu baris.')
-    expect(screen.getByRole('button', { name: /Kirim$/ })).toBeDisabled()
+
+    await openActions(user)
+    expectDisabled(LABEL.send, LABEL.noSelection)
+  })
+
+  it('replaces the standalone Send / Retry buttons with one Actions trigger', async () => {
+    server.use(...matrixHandler([reportsRow(2, 'Aisyah Putri')]))
+    renderApp(<BatchSendPanel sid="1" />)
+
+    await screen.findByText('Aisyah Putri')
+    expect(screen.getByRole('button', { name: LABEL.actions })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Kirim$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ulangi yang gagal' })).toBeNull()
+  })
+
+  it('the menu exposes Send, AI → [narrative, missions], Revoke Link → [gallery, report] with gating reasons', async () => {
+    server.use(...matrixHandler([reportsRow(2, 'Aisyah Putri', 3, { report_url: '/view/report?token=rt' })]))
+    const user = userEvent.setup()
+    renderApp(<BatchSendPanel sid="1" />)
+
+    await screen.findByText('Aisyah Putri')
+    await openActions(user)
+
+    expect(await findMenuItem(LABEL.send, true)).toBeInTheDocument()
+    expect(await findMenuItem(LABEL.ai, true)).toHaveAttribute('aria-haspopup')
+    expect(await findMenuItem(LABEL.revoke, true)).toHaveAttribute('aria-haspopup')
+
+    await openSubmenu(user, LABEL.ai, LABEL.narrative)
+    expect(await findMenuItem(LABEL.mission)).toBeInTheDocument()
+    expectDisabled(LABEL.narrative, LABEL.noSelection)
+    expectDisabled(LABEL.mission, LABEL.noSelection)
+
+    await openSubmenu(user, LABEL.revoke, LABEL.revokeGallery)
+    expect(await findMenuItem(LABEL.revokeReport)).toBeInTheDocument()
+    // One row has a report link but no gallery link.
+    expectDisabled(LABEL.revokeReport, LABEL.noReport)
+    expectDisabled(LABEL.revokeGallery, LABEL.noGallery)
   })
 
   it('an empty matrix response renders the house empty state, never a stuck loading state', async () => {
@@ -162,7 +282,7 @@ describe('batch send panel', () => {
     expect(screen.getByText('Kirim massal')).toBeInTheDocument()
   })
 
-  it('chunks ≤10 per request, merges per-item results, and retry of never-posted sets mints fresh keys', async () => {
+  it('chunks ≤10 per request, merges per-item results, and keeps copy fallbacks', async () => {
     const capture = newCapture()
     const rows = manyRows(23)
     server.use(
@@ -178,7 +298,8 @@ describe('batch send panel', () => {
     fireEvent.click(screen.getAllByRole('checkbox')[0])
     await screen.findByText('23 baris dipilih')
 
-    await user.click(screen.getByRole('button', { name: /Kirim$/ }))
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
     await findAlert(/terkirim, \d+ gagal\./)
 
     // Chunk contract: 10 + 10 + 3, sequential.
@@ -198,20 +319,9 @@ describe('batch send panel', () => {
     await user.click(fallback)
     await screen.findByText('Tersalin')
     expect(clipboard.writes[0]).toMatch(/\/view\/report\?token=t/)
-
-    // Retry: only the FAILED rows go out, with NEW idempotency keys.
-    const firstRunKeys = [...capture.idemKeys]
-    await user.click(screen.getByRole('button', { name: 'Ulangi yang gagal' }))
-    await waitFor(() => expect(capture.chunkSizes.length).toBe(5))
-
-    const retryItems = capture.bodies.slice(3).flat()
-    expect(retryItems).toHaveLength(12)
-    expect(retryItems.every((item) => item.child_id % 2 === 1)).toBe(true)
-    const retryKeys = capture.idemKeys.slice(3)
-    expect(retryKeys.some((key) => firstRunKeys.includes(key))).toBe(false)
   })
 
-  it('a whole-chunk envelope failure marks its items, stops the loop, and retries under the SAME key', async () => {
+  it('a whole-chunk envelope failure keeps its key for a later re-selection + Send', async () => {
     const capture = newCapture()
     const rows = manyRows(12)
     server.use(
@@ -233,11 +343,10 @@ describe('batch send panel', () => {
     renderApp(<BatchSendPanel sid="1" />)
 
     await screen.findByText('Anak 1')
-    // Select all 12 via the header checkbox (fireEvent: antd hides the input
-    // under pointer-events:none and forwards label clicks itself).
     fireEvent.click(screen.getAllByRole('checkbox')[0])
     await screen.findByText('12 baris dipilih')
-    await user.click(screen.getByRole('button', { name: /Kirim$/ }))
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
 
     // Second chunk refused: its items FAILED, chunk alert shown, loop stops.
     await screen.findAllByText('Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.')
@@ -252,15 +361,14 @@ describe('batch send panel', () => {
     expect(pending).toHaveLength(1)
     expect(pending[0][1]).toBe(capture.idemKeys[1])
 
-    // Chunk-level retry replays the identical item set under the SAME key.
-    // (The button is briefly `loading` while busy settles.)
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Ulangi yang gagal/ })).toBeEnabled(),
-    )
-    await user.click(screen.getByRole('button', { name: /Ulangi yang gagal/ }))
+    // Re-open the menu and send the same selection again: the settled chunk
+    // mints a fresh key, the never-settled chunk replays under the SAME key.
+    await waitFor(() => expect(actionsTrigger()).toBeEnabled())
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
     await findAlert('12 terkirim, 0 gagal.')
-    expect(capture.chunkSizes).toEqual([10, 2, 2])
-    expect(capture.idemKeys[2]).toBe(capture.idemKeys[1])
+    expect(capture.chunkSizes).toEqual([10, 2, 10, 2])
+    expect(capture.idemKeys[3]).toBe(capture.idemKeys[1])
     // Settled → the pending map is empty again.
     expect(JSON.parse(sessionStorage.getItem('kv-batch-idem:1') ?? '[]')).toHaveLength(0)
   })
@@ -285,7 +393,7 @@ describe('batch send panel', () => {
     expect(within(aisyah).getAllByText('—').length).toBeGreaterThanOrEqual(1)
   })
 
-  it('a fully successful batch renders the success banner, not the warning', async () => {
+  it('sends two selected rows in one chunk and keeps the success banner', async () => {
     const capture = newCapture()
     const rows = [reportsRow(2, 'Aisyah Putri'), reportsRow(3, 'Budi Santoso')]
     server.use(
@@ -306,8 +414,16 @@ describe('batch send panel', () => {
     await screen.findByText('Aisyah Putri')
     fireEvent.click(screen.getAllByRole('checkbox')[0])
     await screen.findByText('2 baris dipilih')
-    await user.click(screen.getByRole('button', { name: /Kirim$/ }))
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
 
+    expect(capture.chunkSizes).toEqual([2])
+    expect(capture.bodies[0]).toEqual(
+      expect.arrayContaining([
+        { child_id: 2, session_topic_id: 3 },
+        { child_id: 3, session_topic_id: 3 },
+      ]),
+    )
     // failedCount === 0 → the green success banner (not the warning one).
     const done = await findAlert('2 terkirim, 0 gagal.')
     expect(done.closest('.ant-alert')?.className).toContain('ant-alert-success')
@@ -336,7 +452,8 @@ describe('batch send panel', () => {
     await screen.findByText('Aisyah Putri')
     fireEvent.click(screen.getAllByRole('checkbox')[0])
     await screen.findByText('1 baris dipilih')
-    await user.click(screen.getByRole('button', { name: /Kirim$/ }))
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
 
     await screen.findByText('WhatsApp gagal mengirim. Coba lagi atau salin URL manual.')
   })
@@ -361,7 +478,8 @@ describe('batch send panel', () => {
 
     await screen.findByText('Aisyah Putri')
     fireEvent.click(screen.getAllByRole('checkbox')[0])
-    await user.click(screen.getByRole('button', { name: /Kirim$/ }))
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
     await screen.findByText('WhatsApp gagal mengirim. Coba lagi atau salin URL manual.')
 
     stubClipboard([false]) // navigator.clipboard.writeText rejects
@@ -392,13 +510,140 @@ describe('batch send panel', () => {
     await screen.findByText('Aisyah Putri')
     fireEvent.click(screen.getAllByRole('checkbox')[0])
     await screen.findByText('1 baris dipilih')
-    await user.click(screen.getByRole('button', { name: /Kirim$/ }))
+    await openActions(user)
+    await clickMenuItem(user, LABEL.send, true)
 
     await screen.findByText('WhatsApp gagal mengirim. Coba lagi atau salin URL manual.')
     const clipboard = stubClipboard()
     await user.click(screen.getByRole('button', { name: 'Salin URL galeri' }))
     await screen.findByText('Tersalin')
     expect(clipboard.writes[0]).toBe('/view/gallery?token=gt')
+  })
+
+  it('AI → Generate Narrative posts every selected row and renders GENERATED results', async () => {
+    const bodies: BatchItem[][] = []
+    const rows = [reportsRow(2, 'Aisyah Putri'), reportsRow(3, 'Budi Santoso')]
+    server.use(
+      ...matrixHandler(rows),
+      http.post('/api/sessions/1/batch-narrative', async ({ request }) => {
+        const body = (await request.json()) as { items: BatchItem[] }
+        bodies.push(body.items)
+        return ok({
+          items: body.items.map((item) => ({ ...item, status: 'GENERATED', model: 'gemini' })),
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(<BatchSendPanel sid="1" />)
+
+    await screen.findByText('Aisyah Putri')
+    fireEvent.click(screen.getAllByRole('checkbox')[0])
+    await screen.findByText('2 baris dipilih')
+    await openActions(user)
+    await openSubmenu(user, LABEL.ai, LABEL.narrative)
+    await clickMenuItem(user, LABEL.narrative)
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toHaveLength(2)
+    expect(bodies[0]).toEqual(
+      expect.arrayContaining([
+        { child_id: 2, session_topic_id: 3 },
+        { child_id: 3, session_topic_id: 3 },
+      ]),
+    )
+    expect(await screen.findAllByText('Narasi dibuat')).toHaveLength(2)
+    await expectNotification('AI', 'AI selesai: 2 berhasil, 0 gagal.')
+  })
+
+  it('AI → Select Mission posts every selected row and renders SUGGESTED results', async () => {
+    const bodies: BatchItem[][] = []
+    const rows = [reportsRow(2, 'Aisyah Putri'), reportsRow(3, 'Budi Santoso')]
+    server.use(
+      ...matrixHandler(rows),
+      http.post('/api/sessions/1/batch-missions/suggest', async ({ request }) => {
+        const body = (await request.json()) as { items: BatchItem[] }
+        bodies.push(body.items)
+        return ok({
+          items: body.items.map((item) => ({
+            ...item,
+            status: 'SUGGESTED',
+            missions: [{ mission_id: 11, name: 'Bat motif', probability: 0.9 }],
+          })),
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(<BatchSendPanel sid="1" />)
+
+    await screen.findByText('Aisyah Putri')
+    fireEvent.click(screen.getAllByRole('checkbox')[0])
+    await screen.findByText('2 baris dipilih')
+    await openActions(user)
+    await openSubmenu(user, LABEL.ai, LABEL.mission)
+    await clickMenuItem(user, LABEL.mission)
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toEqual(
+      expect.arrayContaining([
+        { child_id: 2, session_topic_id: 3 },
+        { child_id: 3, session_topic_id: 3 },
+      ]),
+    )
+    expect(await screen.findAllByText('Misi direkomendasikan')).toHaveLength(2)
+    await expectNotification('AI', 'AI selesai: 2 berhasil, 0 gagal.')
+  })
+
+  it('revoke sub-options are enabled only when EVERY selected row has that link kind', async () => {
+    const rows = [
+      reportsRow(2, 'Aisyah Putri', 3, { report_url: '/view/report?token=r2' }),
+      reportsRow(3, 'Budi Santoso', 3, { gallery_url: '/view/gallery?token=g3' }),
+    ]
+    server.use(...matrixHandler(rows))
+    const user = userEvent.setup()
+    renderApp(<BatchSendPanel sid="1" />)
+
+    await screen.findByText('Aisyah Putri')
+    fireEvent.click(screen.getAllByRole('checkbox')[0])
+    await screen.findByText('2 baris dipilih')
+    await openActions(user)
+    await openSubmenu(user, LABEL.revoke, LABEL.revokeGallery)
+
+    // Neither kind is universal across the two selected rows.
+    expectDisabled(LABEL.revokeReport, LABEL.noReport)
+    expectDisabled(LABEL.revokeGallery, LABEL.noGallery)
+  })
+
+  it('revokes report links in parallel for all selected rows and marks them REVOKED', async () => {
+    const tokens: string[] = []
+    const rows = Array.from({ length: 5 }, (_unused, index) =>
+      reportsRow(index + 2, `Anak ${index + 2}`, 3, {
+        report_url: `/view/report?token=r${index + 1}`,
+      }),
+    )
+    server.use(
+      ...matrixHandler(rows),
+      http.post('/api/public-links/:token/revoke', async ({ params }) => {
+        tokens.push(String(params.token))
+        return ok({})
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(<BatchSendPanel sid="1" />)
+
+    await screen.findByText('Anak 2')
+    fireEvent.click(screen.getAllByRole('checkbox')[0])
+    await screen.findByText('5 baris dipilih')
+    await openActions(user)
+    await openSubmenu(user, LABEL.revoke, LABEL.revokeReport)
+
+    expectEnabled(LABEL.revokeReport)
+    expectDisabled(LABEL.revokeGallery, LABEL.noGallery)
+    await clickMenuItem(user, LABEL.revokeReport)
+
+    await waitFor(() => expect(tokens).toHaveLength(5))
+    expect(tokens).toEqual(expect.arrayContaining(['r1', 'r2', 'r3', 'r4', 'r5']))
+    expect(await screen.findAllByText('Tautan dicabut')).toHaveLength(5)
+    await expectNotification('Cabut Tautan', 'Tautan dicabut: 5 berhasil, 0 gagal.')
   })
 
   it('renders the matrix error translated with a retry', async () => {

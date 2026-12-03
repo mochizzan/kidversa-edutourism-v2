@@ -63,6 +63,22 @@
   outline-offset: 2px;
 }
 
+/* Touch: keep the quiet 26px look on fine pointers, but give every icon a real
+   44×44 hit area on touch/small screens. Real sizing (rather than a ::after
+   overlay) avoids being clipped by the table's overflow:hidden scroller; the
+   8px gap keeps neighbouring targets from merging at 44px. */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .kv-row-actions {
+    gap: var(--kv-space-2);
+  }
+
+  .kv-row-actions .kv-row-action.ant-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kv-row-actions .kv-row-action.ant-btn {
     transition: none;

@@ -761,7 +761,6 @@ export default function CameraStudio({
                   type="button"
                   className={`kv-camera__frame-chip${frame.id === frameId ? ' is-selected' : ''}`}
                   aria-pressed={frame.id === frameId}
-                  title={frame.name}
                   onClick={() => onFrameChange(frame.id)}
                 >
                   <img

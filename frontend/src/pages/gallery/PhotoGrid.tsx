@@ -10,6 +10,7 @@ import { Alert, Button, Card, Empty, Image, Space } from 'antd'
 import { PictureOutlined, StarFilled, StarOutlined, DeleteOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import Hint from '../../components/Hint'
 import PageSkeleton from '../../components/PageSkeleton'
 import { errorCode } from '../../lib/api'
 import type { PhotoItem } from '../../lib/session-contracts'
@@ -101,23 +102,25 @@ export default function PhotoGrid({
                   padding: 2,
                 }}
               >
-                <Button
-                  size="small"
-                  type={photo.is_candidate ? 'primary' : 'text'}
-                  aria-label={t('gallery.candidate')}
-                  title={t('gallery.candidate')}
-                  icon={photo.is_candidate ? <StarFilled /> : <StarOutlined />}
-                  onClick={() => onCandidate(photo.id)}
-                />
-                <Button
-                  size="small"
-                  danger
-                  type="text"
-                  aria-label={t('gallery.delete')}
-                  title={t('gallery.delete')}
-                  icon={<DeleteOutlined />}
-                  onClick={() => setDeleteTarget(photo)}
-                />
+                <Hint label={t('gallery.candidate')}>
+                  <Button
+                    size="small"
+                    type={photo.is_candidate ? 'primary' : 'text'}
+                    aria-label={t('gallery.candidate')}
+                    icon={photo.is_candidate ? <StarFilled /> : <StarOutlined />}
+                    onClick={() => onCandidate(photo.id)}
+                  />
+                </Hint>
+                <Hint label={t('gallery.delete')}>
+                  <Button
+                    size="small"
+                    danger
+                    type="text"
+                    aria-label={t('gallery.delete')}
+                    icon={<DeleteOutlined />}
+                    onClick={() => setDeleteTarget(photo)}
+                  />
+                </Hint>
               </Space>
             </Card>
           ))}

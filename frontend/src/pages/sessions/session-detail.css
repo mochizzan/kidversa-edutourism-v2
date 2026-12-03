@@ -525,6 +525,173 @@
   font-weight: 500;
 }
 
+/* ---------- add-members dialog: a roster decision, not a generic form ----------
+   The group name is the title, the current count orients the reader, and the
+   picker's option rows carry the one-group rule (name, age/school, owner group)
+   so the constraint is visible before it becomes a server error. */
+
+.kv-member-add .ant-modal-content {
+  padding: 20px;
+}
+
+.kv-member-add .ant-modal-header {
+  padding-inline-end: 36px;
+  margin-bottom: 12px;
+}
+
+.kv-member-add .ant-modal-title {
+  color: var(--kv-text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 20px;
+}
+
+/* a 32px target on desktop, 44px on touch — the stock 22px close is too small */
+.kv-member-add .ant-modal-close {
+  top: 12px;
+  inset-inline-end: 12px;
+  width: 32px;
+  height: 32px;
+}
+
+.kv-member-add .ant-modal-close-x {
+  width: 32px;
+  height: 32px;
+  line-height: 32px;
+}
+
+.kv-member-add .ant-modal-body {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.kv-member-add .ant-modal-footer {
+  margin-top: 20px;
+}
+
+.kv-member-add__context {
+  margin: 0 0 16px;
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.kv-member-add__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--kv-space-2);
+}
+
+.kv-member-add__available {
+  flex: none;
+  color: var(--kv-text-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.kv-member-add__hint {
+  margin: 6px 0 0;
+  color: var(--kv-text-2);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.kv-member-add__error {
+  margin-top: 12px;
+}
+
+.kv-member-add .ant-select {
+  width: 100%;
+}
+
+.kv-member-add .kv-empty {
+  padding: 18px 12px 8px;
+}
+
+.kv-member-add .kv-empty__art {
+  width: 64px;
+  height: 43px;
+}
+
+/* custom picker rows: two quiet lines, one ownership pill */
+.kv-child-picker-dropdown .ant-select-item-option {
+  padding: 6px 12px;
+}
+
+.kv-child-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kv-space-3);
+  min-width: 0;
+}
+
+.kv-child-option__id {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.kv-child-option__name {
+  overflow: hidden;
+  color: var(--kv-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-child-option__meta {
+  overflow: hidden;
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-child-option__status {
+  flex: none;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid var(--kv-border-strong);
+  border-radius: var(--kv-radius-pill);
+  color: var(--kv-text-2);
+  font-size: 10px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* blocked rows stay readable: the pill carries the reason, not just a fade */
+.ant-select-item-option-disabled .kv-child-option__name,
+.ant-select-item-option-disabled .kv-child-option__meta {
+  color: var(--kv-text-2);
+}
+
+@media (max-width: 640px) {
+  .kv-member-add .ant-modal-content {
+    padding: 16px;
+  }
+
+  .kv-member-add .ant-modal-header {
+    padding-inline-end: 44px;
+  }
+
+  /* modal-close 44px targets now live in the shared touch query below */
+
+  .kv-child-option__status {
+    max-width: 120px;
+  }
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1100px) {
@@ -539,23 +706,37 @@
   }
 }
 
-@media (max-width: 640px) {
-  .kv-session-facts {
-    grid-template-columns: minmax(0, 1fr);
+/* Header, nav links and lifecycle actions share one column rail. The
+   .kv-session-page prefix beats antd's flex utility classes without !important. */
+@media (max-width: 768px) {
+  .kv-session-page .kv-page-header {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .kv-session-actions,
   .kv-session-actions__nav,
   .kv-session-actions__manage {
     width: 100%;
-  }
-
-  .kv-session-link {
-    min-height: 44px;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .kv-session-actions__manage .ant-btn {
     flex: 1 1 auto;
+  }
+
+  /* create-wizard actions follow the same rail; .kv-wizard keeps its max-width */
+  .kv-wizard .kv-wizard__actions,
+  .kv-wizard .kv-wizard__actions-forward {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 768px) {
+  .kv-session-facts {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* the card actions get their own rail so the three never split 2+1 */
@@ -568,13 +749,82 @@
     justify-content: flex-start;
   }
 
-  /* text labels carry the meaning; the icons only cost width here */
-  .kv-group-card__actions .anticon {
-    display: none;
-  }
-
   .kv-member__actions {
     width: 100%;
     margin-left: 38px;
+  }
+}
+
+@media (max-width: 480px) {
+  .kv-session-actions__manage .ant-btn,
+  .kv-wizard .kv-wizard__actions-start,
+  .kv-wizard .kv-wizard__actions-forward,
+  .kv-wizard .kv-wizard__actions .ant-btn {
+    width: 100%;
+  }
+}
+
+/* ---------- touch targets ----------
+   One query for narrow viewports AND for any coarse / hover-less pointer, so
+   an 820px portrait tablet gets the same targets as a 360px phone. All sizes
+   here are the 44px contract; desktop rules above are untouched. */
+
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  /* navigation links are anchors, so the global .ant-btn rule misses them */
+  .kv-session-link {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  /* group + member actions keep their visible text labels at 44px */
+  .kv-session-page .kv-group-card__actions .ant-btn,
+  .kv-session-page .kv-member__actions .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* each member action is wrapped in a Link — size the navigation target too */
+  .kv-member__actions a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .kv-groups-section .kv-group-card__add {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .kv-session-actions__manage .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* stock modal close (~22px) and the add-member close (32px) are too small;
+     this replaces the old <=640-only 44px rule */
+  .ant-modal-close,
+  .kv-member-add .ant-modal-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ant-modal-close-x,
+  .kv-member-add .ant-modal-close-x {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+
+  /* every action here also has a text label, so dropping the redundant icon
+     can never leave a button with neither icon nor label */
+  .kv-group-card__actions .anticon {
+    display: none;
   }
 }

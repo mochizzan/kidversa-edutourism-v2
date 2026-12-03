@@ -2,6 +2,13 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: kriteria Given/When/Then untuk F-18 (keputusan 76–86)
+> ditambahkan di bawah `## AI narrative`. Semua assertion memakai kode yang
+> sudah ada dan envelope HTTP 200. Rincian:
+> `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
 
 > Penanda pembaruan: hasil audit 5 dimensi paralel (scope & acceptance,
@@ -205,6 +212,9 @@ verification items tracked under decision 72). Every API assertion below means H
 - Given FAS When viewing consent page Then status read-only (send hidden);
   ADMIN/SA send → OpenWA text + `/view/consent?token=`; non-member child
   send → 200 `NOT_FOUND` (round 5 membership gate).
+- Given a FINISHED session When ADMIN/SA sends consent Then the link is
+  created/reused and WhatsApp is sent; a decided child answers 200
+  `{token, decision, resent:false}` with no WhatsApp re-send.
 - Given 10 photos When uploading 11th (incl. race) Then 200 `PHOTO_LIMIT`.
 - Given candidate set When changing post-Finish Then allowed; single
   candidate holds.
@@ -239,6 +249,58 @@ verification items tracked under decision 72). Every API assertion below means H
   decision 30), editable; regenerate replaces only on success
   (old kept on failure); empty set → 200 `NOTHING_TO_NARRATE`; Gemini
   down → 200 `AI_FAILED`, old kept.
+- Given OPENED or FINISHED session When generating/regenerating a narrative,
+  manually editing it (`PATCH P/narrative`) or replacing mission picks
+  (`PUT P/missions`) Then 200 `{data}` and the matching publish pair fires
+  (`narrative.changed` / `mission-pick.changed` + public `report.changed`);
+  Given DRAFT Then 200 `SESSION_LOCKED` for all three (decision 75). Given a
+  status leaves the writable set under the in-Tx `FOR UPDATE` re-read Then
+  the write rolls back (no half-written narrative or pick set) and 200
+  `SESSION_LOCKED`.
+
+## AI-assisted mission selection (F-18, decisions 76–86)
+
+- Given a report page for one child in one session topic When the user
+  clicks the AI suggest action Then `POST P/missions/suggest` is sent with
+  Bearer + `X-School-ID` + `X-Idempotency-Key` and body `{}`, and the
+  response is a non-streaming 200 envelope
+  `{data:{missions,model,generated_at}}` (no `text/event-stream`).
+- Given missions in the bank that belong to a DIFFERENT program or are not
+  linked to the session topic's master topic (or another school) When the
+  suggest action runs Then those missions are never candidates and never
+  appear in the response; candidates are exactly CURRENT-program ∩
+  topic-master-topic, school-scoped.
+- Given zero eligible candidates When the action runs Then 200 `VALIDATION`
+  (existing code deliberately reused — no new code), Gemini is not called,
+  and the existing picks stay unchanged (no publish).
+- Given Gemini returns a strict JSON array with integer probabilities
+  0–100 When the action runs Then each `probability` in the response is an
+  integer 0–100, independent (no renormalisation), `missions` is sorted by
+  probability DESC then mission_id ASC, and names resolve from the live
+  bank. Given prose, a markdown fence, wrong types, or a probability <0 /
+  >100 / non-integer Then 200 `AI_FAILED` with old picks kept and no write.
+- Given more than 4 returned entries, duplicate IDs, or unknown IDs When the
+  action runs Then unknown IDs are dropped, duplicates deduped, the list is
+  sorted and truncated to **at most 4** (no `MISSION_LIMIT` — that code is
+  for the manual 5th pick on `PUT P/missions`); all-unknown → 200
+  `VALIDATION`.
+- Given a valid suggestion When the response arrives Then the picks are
+  already AUTO-SAVED with the SAME replace-set Tx as `PUT P/missions`, the
+  modal shows each mission name + probability %, and the ordinary mission
+  picker still edits those saved picks (closing the modal neither reverts
+  nor re-saves). After commit `mission-pick.changed` (auth) and public
+  `report.changed` publish with NO new SSE event name and no AI payload in
+  frames.
+- Given Gemini down/timeout/limit or a strict-parse failure When the action
+  runs Then 200 `AI_FAILED`, the previous picks remain intact, no publish
+  fires, and a Retry is possible. Given a DRAFT session Then 200
+  `SESSION_LOCKED`; given an inactive child Then 200 `CHILD_INACTIVE`;
+  given a non-member child / bad topic link Then 200 `NOT_FOUND` (FAS
+  foreign → 200 `NOT_OWNER`); given a DB failure Then 200
+  `DB_UNAVAILABLE` with no partial pick set.
+- Given two calls with the same `X-Idempotency-Key` When replayed within
+  24 h Then the original envelope is returned without a second Gemini call
+  or a second replace-set.
 
 ## Report & WA (link-only)
 
@@ -250,7 +312,8 @@ verification items tracked under decision 72). Every API assertion below means H
   gated.
 - Given complete When exporting Then PNG (`toPng`) + PDF (`addImage`,
   A4, `Rapor-<Child>-<Topic>-<YYYYMMDD>`) download fully; server
-  uninvolved; overflow shows single-page notice.
+  uninvolved; the capture is `#report-a4` only, so any single-page scale
+  notice shown in the preview chrome is excluded from both downloads.
 - Given links created When opening `/view/report|gallery?token=`
   logged-out Then full content; revoked/unknown → 200 `TOKEN_INVALID`
   identical; regenerate revokes old (one Tx).
@@ -352,6 +415,10 @@ verification items tracked under decision 72). Every API assertion below means H
 - Given EN switch Then UI English (persisted `kv-lang`); report stays ID.
 - Given restart Then sessions/assessments/photos/tokens persist; no WA
   re-pair (bindmount kept).
+- Given a wa/api container restart, delete or redeploy When the OpenWA session
+  still has a linked phone Then the backend resumes it automatically (no
+  connect modal) and the badge goes connected on `wa.changed`; a never-paired
+  session is never auto-started (no unsolicited QR).
 - Given fresh `docker compose up` with only `.env` Then 4 services boot,
   seed idempotent (`Kidversa` school + SA, via `backend/seeds/*.sql`), migrations lock (`0001`–`0004`), `/readyz` gates
   traffic; QR pairing is the only manual step.
@@ -403,8 +470,9 @@ verification items tracked under decision 72). Every API assertion below means H
   decision 65).
 - Given a non-member child with an INVALID payload When calling a
   per-child P op Then 200 `NOT_FOUND` (membership checked first —
-  decision 68); consent send to a non-member in a FINISHED session →
-  200 `NOT_FOUND` (not `SESSION_LOCKED`).
+  decision 68); consent send to a non-member in any session status
+  (including FINISHED) → 200 `NOT_FOUND` (membership gate; consent send
+  has no session-status gate).
 - Open verification items (decision 72): full frontend coverage run
   (`vitest run --coverage`, writes artifacts) and live
   `docker compose up` boot (4 services + seed + `/readyz`) are PENDING

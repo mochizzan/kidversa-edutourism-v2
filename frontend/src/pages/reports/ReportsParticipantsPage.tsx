@@ -1,9 +1,9 @@
 /**
- * `/sessions/:sid/reports/topics/:stid` (REQ9): the participant table for one
+ * `/reports/:sid/topics/:stid` (REQ9): the participant table for one
  * topic. This is where reports are submitted: the matrix carries the
  * per-child readiness/links columns, the group filter, the row checkboxes and
  * the batch send action. Each row's action opens the focused report page
- * (`/sessions/:sid/reports/topics/:stid/children/:cid`) for viewing/editing.
+ * (`/reports/:sid/topics/:stid/children/:cid`) for viewing/editing.
  *
  * The matrix itself is `BatchSendPanel` scoped with `stid`; the header gives
  * the session/topic context and an explicit back action (no bare title link).
@@ -52,7 +52,7 @@ export default function ReportsParticipantsPage() {
 
   const stid = Number(stidParam)
   const topic = detail.topics.find((entry) => entry.stid === stid) ?? null
-  const back = () => navigate(`/sessions/${sid}/reports/topics`)
+  const back = () => navigate(`/reports/${sid}/topics`)
 
   if (!topic) {
     return (

@@ -2,6 +2,11 @@
 
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang; terminology rename Tenant → School terpasang 2026-11-18)
 
+## [PEMBARUAN 2026-11-29] AI-assisted mission selection
+
+> Penanda pembaruan: perubahan ke-20 dicatat di bawah (keputusan 76–86).
+> Rincian: `docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
+
 ## [PEMBARUAN 2026-11-18] Tenant → School (rename penuh)
 
 > Penanda pembaruan: entity `tenants` menjadi `schools` dan seluruh
@@ -150,8 +155,9 @@ Nothing.
 
 ### REQUESTED CHANGE
 Per child per topic via server-side Gemini; file templates
-(`prompts/system.md` + `user.md`, ≤50 words ID); button-triggered,
-editable, regenerable; failure keeps old text.
+(`prompts/system.md` + `user.md`, ≤50 words ID — moved to
+`prompts/narrative/{system,user}.md` on 2026-11-29, see Change 20);
+button-triggered, editable, regenerable; failure keeps old text.
 
 ### AFTER
 `ai.go` + narrative endpoints; `models/{MODEL}:generateContent`
@@ -450,7 +456,9 @@ DITOLAK-notes survival, inactive-child public report).
 
 ### AFTER
 Code conforms: in-Tx `FOR UPDATE` status locks on assessment PUT /
-narrative POST+PATCH / mission PUT (SESSION_LOCKED on wrong state, rollback);
+narrative POST+PATCH / mission PUT (SESSION_LOCKED on wrong state, rollback;
+since decision 75, 2026-11-28, the wrong state for narrative/mission writes
+is DRAFT only — FINISHED stays writable; assessment PUT stays OPENED-only);
 `POST /api/users` wrapped in `s.idempotent` (replay returns the original
 envelope); `GET /api/stream` handshake requires ≥1 live `refresh_tokens`
 row (logout-revoked Bearer → INVALID_TOKEN, no stream); SessionCreatePage /
@@ -866,6 +874,58 @@ documented as accepted partial-counts (67, matches code).
 None (user decisions 51–72, 2026-10-12 — audit §4 CLOSED). Open
 verification items (decision 72): full frontend coverage run + live
 Docker compose boot, both pending dedicated sessions.
+
+## Change 20 — AI-assisted mission selection (Pembaruan 2026-11-29, decisions 76–86)
+
+### BEFORE
+Mission picks on the report page were manual only (`PUT P/missions`,
+≤4 IDs, replace-set Tx). Gemini was used solely for narratives with flat
+`prompts/system.md` + `prompts/user.md`. There was no way to obtain a
+probabilistic recommendation, and no AI-related error code or SSE event
+beyond the narrative pair.
+
+### REQUESTED CHANGE
+One action on the per-child-per-topic report page asks Gemini to pick up
+to 4 missions from the Mission Bank restricted to the CURRENT session
+program AND linked to the session topic's master topic. Supply program
+name, topic name, child name + age, per-activity 1–4 star context as
+BB/MB/BSH/BSB levels, and all candidate IDs + names. Model must return a
+strict JSON array `[{"id":12,"probability":85},...]` with independent
+integer probability 0–100. Auto-save the result using the same replace-set
+rules as `PUT P/missions`, show each name + probability % in an editable
+modal, and move prompt files into `prompts/narrative/` and new
+`prompts/mission-selection/` subfolders. All 11 product decisions were
+locked by the user (76–86).
+
+### AFTER
+New `POST P/missions/suggest` (Bearer + `X-School-ID` +
+`X-Idempotency-Key`, body `{}`, non-streaming) returns 200
+`{data:{missions:[{mission_id,name,probability}],model,generated_at}}`.
+The server validates IDs, dedupes, sorts probability DESC then mission_id
+ASC, truncates to 4, resolves live names, and commits the same replace-set
+Tx. An empty candidate bank deliberately answers 200 `VALIDATION`; AI
+failures answer 200 `AI_FAILED` and keep the old picks. File layout is
+`prompts/narrative/{system,user}.md` (moved) + `prompts/mission-selection/{system,user}.md` (new).
+
+### AFFECTED COMPONENTS
+Backend missions slice (new handler + candidate query), route mount in
+`cmd/api/main.go`, Gemini helper in `ai.go`, prompt files; frontend report
+page action + result modal + API client + i18n + CSS; docs `02§2b`, `02§2c`,
+`03 F-18`, `04 FL-18`, `05§4`/`§7`, `06§5`, `08`, `SPEC-INDEX`.
+
+### DATA-FLOW & ERROR IMPACT
+No schema change, no migration, and no new error code: the empty-bank case
+reuses `VALIDATION`, and strict-parse/transport failures reuse `AI_FAILED`
+with the replace-set skipped (old picks stay). Writable in OPENED/FINISHED
+only; DRAFT → `SESSION_LOCKED`, inactive child → `CHILD_INACTIVE`,
+membership failures → `NOT_FOUND`/`NOT_OWNER`, DB failure →
+`DB_UNAVAILABLE`. Post-commit publishes the existing pair
+`mission-pick.changed` (auth) + public `report.changed`; no new SSE event
+name and no probability/PII in frames.
+
+### OPEN DECISIONS
+None (decisions 76–86 locked). Full design:
+`docs/superpowers/specs/2026-11-29-ai-mission-selection-design.md`.
 
 ## OPEN DECISIONS
 None blocking. Audit §4 is CLOSED (decisions 51–72). Open verification

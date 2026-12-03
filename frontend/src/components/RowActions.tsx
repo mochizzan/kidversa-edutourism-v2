@@ -6,8 +6,8 @@
  * wide fixed column. Here each action becomes a 26px ghost icon:
  *
  * - `aria-label` keeps the action's name for screen readers (and for the
- *   tests that previously matched the visible text), while `Tooltip` shows
- *   the same words on hover — so icon-only never means unlabelled.
+ *   tests that previously matched the visible text), while `Hint` shows the
+ *   same words on hover/focus — so icon-only never means unlabelled.
  * - `accent` marks the row's primary decision (approve / activate / send) in
  *   brand magenta; everything else stays neutral ink and only turns red on
  *   hover when it is destructive, so a list of rows has one accent at most.
@@ -17,20 +17,21 @@
  * - `confirm` builds the Popconfirm around the real button, so the confirm
  *   popover never depends on prop cloning through a custom component. A
  *   disabled action skips the popover; its reason is the only explanation.
- * - `disabledReason` replaces the tooltip copy while disabled and is mirrored
- *   as an sr-only description, so a gated icon still explains itself.
+ * - `disabledReason` becomes the hint copy while disabled and is mirrored as
+ *   an sr-only description by `Hint`, which also makes its wrapper focusable
+ *   so a gated icon explains itself by keyboard.
  */
 import {
   cloneElement,
   isValidElement,
-  useId,
   useState,
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { Button, Dropdown, Popconfirm, Tooltip } from 'antd'
+import { Button, Dropdown, Popconfirm } from 'antd'
 import type { MenuProps } from 'antd'
 import { EllipsisOutlined } from '@ant-design/icons'
+import Hint from './Hint'
 import './row-actions.css'
 
 export interface RowActionProps {
@@ -64,9 +65,8 @@ export function RowAction({
   confirm,
   confirmDescription,
 }: RowActionProps) {
-  const reasonId = useId()
   // A disabled icon still needs a way to say why. The reason becomes the
-  // tooltip and an sr-only description; the accessible name stays the verb.
+  // hint copy and an sr-only description; the accessible name stays the verb.
   const reason = disabled ? disabledReason : undefined
 
   const button = (
@@ -75,7 +75,6 @@ export function RowAction({
       size="small"
       className={`kv-row-action${accent ? ' kv-row-action--accent' : ''}`}
       aria-label={label}
-      aria-describedby={reason ? reasonId : undefined}
       icon={icon}
       disabled={disabled}
       loading={loading}
@@ -85,28 +84,23 @@ export function RowAction({
   )
 
   return (
-    <Tooltip title={reason ?? label} mouseEnterDelay={0.35}>
-      {/* The span keeps the tooltip reachable when the button is disabled and
-          keeps Popconfirm's cloned handlers on the button itself. */}
-      <span className="kv-row-action__target">
-        {confirm && !disabled ? (
-          <Popconfirm
-            title={confirm}
-            description={confirmDescription}
-            onConfirm={onClick}
-          >
-            {button}
-          </Popconfirm>
-        ) : (
-          button
-        )}
-        {reason ? (
-          <span id={reasonId} className="kv-sr-only">
-            {reason}
-          </span>
-        ) : null}
-      </span>
-    </Tooltip>
+    <Hint
+      className="kv-row-action__target"
+      label={reason ?? label}
+      disabledReason={reason}
+    >
+      {confirm && !disabled ? (
+        <Popconfirm
+          title={confirm}
+          description={confirmDescription}
+          onConfirm={onClick}
+        >
+          {button}
+        </Popconfirm>
+      ) : (
+        button
+      )}
+    </Hint>
   )
 }
 
@@ -126,7 +120,7 @@ export interface RowActionGroupItem {
 }
 
 export interface RowActionGroupProps {
-  /** Accessible name + tooltip for the overflow trigger. */
+  /** Accessible name + hint for the overflow trigger. */
   label: string
   items: RowActionGroupItem[]
 }
@@ -142,7 +136,7 @@ function decorative(icon: ReactNode): ReactNode {
 
 /**
  * Secondary actions behind one overflow button. The trigger is still labelled
- * on hover; once the menu is open the tooltip steps aside so it never covers
+ * on hover/focus; once the menu is open the hint steps aside so it never covers
  * the action names the menu is there to show.
  */
 export function RowActionGroup({ label, items }: RowActionGroupProps) {
@@ -156,31 +150,33 @@ export function RowActionGroup({ label, items }: RowActionGroupProps) {
   }))
 
   return (
-    <Tooltip title={label} open={open ? false : undefined} mouseEnterDelay={0.35}>
-      <span className="kv-row-action__target">
-        <Dropdown
-          trigger={['click']}
-          open={open}
-          onOpenChange={setOpen}
-          placement="bottomRight"
-          menu={{
-            items: menuItems,
-            onClick: ({ key }) => {
-              setOpen(false)
-              items.find((item) => item.key === key)?.onClick()
-            },
-          }}
-        >
-          <Button
-            type="text"
-            size="small"
-            className="kv-row-action"
-            aria-label={label}
-            aria-haspopup="menu"
-            icon={<EllipsisOutlined />}
-          />
-        </Dropdown>
-      </span>
-    </Tooltip>
+    <Hint
+      className="kv-row-action__target"
+      label={label}
+      open={open ? false : undefined}
+    >
+      <Dropdown
+        trigger={['click']}
+        open={open}
+        onOpenChange={setOpen}
+        placement="bottomRight"
+        menu={{
+          items: menuItems,
+          onClick: ({ key }) => {
+            setOpen(false)
+            items.find((item) => item.key === key)?.onClick()
+          },
+        }}
+      >
+        <Button
+          type="text"
+          size="small"
+          className="kv-row-action"
+          aria-label={label}
+          aria-haspopup="menu"
+          icon={<EllipsisOutlined />}
+        />
+      </Dropdown>
+    </Hint>
   )
 }

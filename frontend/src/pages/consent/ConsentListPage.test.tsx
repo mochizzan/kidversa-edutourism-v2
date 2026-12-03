@@ -1,8 +1,8 @@
 /**
  * Consent list (F-10 / FL-11): paged rows with the copyable pending URL,
- * SEND/RESEND gated to ADMIN/SA and hidden for FAS and Finished sessions,
- * the FL-11 resend envelopes (resent vs already-decided), the status filter,
- * and the inline send-error passthrough.
+ * SEND/RESEND gated to ADMIN/SA (hidden for FAS) and available in every
+ * session status, the FL-11 resend envelopes (resent vs already-decided),
+ * the status filter, and the inline send-error passthrough.
  */
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -113,14 +113,34 @@ describe('consent list send gating', () => {
     screen.getByRole('button', { name: /Salin tautan/ })
   })
 
-  it('Finished sessions hide the send action even for ADMIN', async () => {
+  it('Finished sessions still let ADMIN send the consent request', async () => {
     const calls = newCalls()
     server.use(
       ...consentHandlers(calls, () => [consentItem(2, 'Aisyah Putri')], { status: 'FINISHED' }),
     )
+    const user = userEvent.setup()
     renderApp(null, { routes: ROUTES, route: '/consent/1', session: ADMIN_SESSION() })
 
     await screen.findByText('Aisyah Putri')
+    await user.click(screen.getByRole('button', { name: /Kirim persetujuan/ }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /Kirim persetujuan/ }))
+
+    await waitFor(() => expect(calls.sends).toBe(1))
+  })
+
+  it('a decided row still hides send on a Finished session', async () => {
+    const calls = newCalls()
+    server.use(
+      ...consentHandlers(
+        calls,
+        () => [consentItem(3, 'Budi Santoso', { status: 'SETUJU', consent_url: null })],
+        { status: 'FINISHED' },
+      ),
+    )
+    renderApp(null, { routes: ROUTES, route: '/consent/1', session: ADMIN_SESSION() })
+
+    await screen.findByText('Budi Santoso')
     expect(screen.queryByRole('button', { name: /Kirim persetujuan/ })).toBeNull()
   })
 

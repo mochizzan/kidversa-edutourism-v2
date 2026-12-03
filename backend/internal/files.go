@@ -166,6 +166,7 @@ func (s *Server) storeImage(dir string, src io.Reader, declaredType string) (str
 func (s *Server) StartBackground() {
 	s.startJanitor()
 	s.startWaWatcher()
+	s.startWaAutoConnect()
 	s.startStatsTick()
 }
 
@@ -383,6 +384,7 @@ func (s *Server) referencedPaths() (map[string]bool, error) {
 		UNION SELECT badge_image_path FROM programs WHERE badge_image_path IS NOT NULL
 		UNION SELECT badge_image_path FROM topics WHERE badge_image_path IS NOT NULL
 		UNION SELECT badge_image_snap FROM session_topics WHERE badge_image_snap IS NOT NULL
+		UNION SELECT logo_path FROM sessions WHERE logo_path IS NOT NULL
 		UNION SELECT photo_path FROM users WHERE photo_path IS NOT NULL`)
 	if err != nil {
 		return nil, err

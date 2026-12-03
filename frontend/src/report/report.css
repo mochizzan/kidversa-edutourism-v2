@@ -2,20 +2,45 @@
  * A4 fixed report layout (spec F-12.1) — plain CSS only, no antd inside
  * `#report-a4`. Paper 210mm × 297mm portrait, 10mm margins (content area
  * 190mm × 277mm), single page: the content node scales down to fit one page
- * (JS sets `transform` on `.report-a4__content`); when scaling was required an
- * overflow notice pill is shown — no auto-pagination. Screen preview keeps the
- * 1:1.414 aspect because the page box is fixed (preview wrappers scale the
- * whole node). Palette strictly from the binding DESIGN→project mapping:
- * canvas #FFFFFF · surface #FCFCFB · border #E8E8E4 · text #20201E /
- * #777873 · olive #FFCA95 · olive-deep #E22F80 · coral #FF7873 ·
- * coral-soft rgba(255,120,115,.35) · violet #8140DC. Hairline borders,
- * compact type, no gradients, no shadows.
+ * (JS sets `transform` on `.report-a4__content`); no auto-pagination. The
+ * scale-to-fit notice is preview-only chrome in `report-preview.css`, never
+ * inside `#report-a4`, so exports contain only the report card.
+ *
+ * Visual language — "finished keepsake": the supplied wireframe's block order
+ * is preserved, but every plate is a real, branded surface. Kidversa purple and
+ * orange on warm paper, rounded layered cards, line icons, level-coded rating
+ * chips, and illustrated empty states. No antd, no Tailwind, no gradients.
  */
 
 @page {
   size: A4 portrait;
   margin: 10mm;
 }
+
+:root {
+  --ra-paper: #fffcf8;
+  --ra-surface: #ffffff;
+  --ra-surface-2: #f6f0ff;
+  --ra-surface-3: #fff6e8;
+  --ra-ink: #2a2340;
+  --ra-ink-2: #4b4460;
+  --ra-muted: #6a6278;
+  --ra-primary: #5b2a91;
+  --ra-primary-2: #7b3fb4;
+  --ra-primary-soft: #eee5fb;
+  --ra-orange: #f59e0b;
+  --ra-orange-ink: #8a4f00;
+  --ra-coral: #ff7873;
+  --ra-coral-soft: #ffe4e2;
+  --ra-coral-ink: #a92f2a;
+  --ra-line: #e6dcf2;
+  --ra-line-2: #d2c2e8;
+  --ra-shadow: 0 2px 9px rgba(91, 42, 145, 0.07);
+  --ra-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+/* ---------- fixed sheet ------------------------------------------------- */
 
 .report-a4 {
   position: relative;
@@ -24,14 +49,25 @@
   height: 297mm;
   padding: 10mm;
   overflow: hidden;
-  background: #ffffff;
-  color: #20201e;
-  font-family:
-    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background: var(--ra-paper);
+  color: var(--ra-ink);
+  font-family: var(--ra-sans);
   font-size: 11px;
   line-height: 15px;
+  -webkit-font-smoothing: antialiased;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
+}
+
+/* Brand rule along the top edge of the paper. */
+.report-a4::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3mm;
+  background: var(--ra-primary);
 }
 
 .report-a4__sheet {
@@ -40,254 +76,803 @@
 }
 
 .report-a4__content {
-  display: flow-root;
+  display: flex;
+  flex-direction: column;
+  gap: 4mm;
+  min-height: 100%;
   transform-origin: top center;
 }
 
-.report-a4__overflow {
+.ra-sr-only {
   position: absolute;
-  right: 10mm;
-  bottom: 3.5mm;
-  z-index: 1;
-  padding: 2px 8px;
-  border: 1px solid #ff7873;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #20201e;
-  font-size: 8px;
-  line-height: 14px;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-/* ---------- header: static logo placeholder + session/topic ---------- */
+/* ---------- header ------------------------------------------------------ */
 
 .ra-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #e8e8e4;
+  display: grid;
+  grid-template-columns: 19mm minmax(0, 1fr) 19mm;
+  gap: 4mm;
+  align-items: center;
+  flex: none;
+  padding-bottom: 3.5mm;
+  border-bottom: 2px solid var(--ra-primary-soft);
 }
 
-.ra-logo {
-  box-sizing: border-box;
-  flex: none;
-  width: 54px;
-  height: 54px;
+/* Top-left slot: the per-session brand logo. Rendered ONLY when a logo was
+   uploaded — the empty state draws nothing while the grid column stays. */
+.ra-school-seal {
+  grid-column: 1;
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--ra-line);
+  border-radius: 4mm;
+  background: var(--ra-surface);
+}
+
+.ra-school-seal .ra-img {
+  position: absolute;
+  inset: 1.5mm;
+  display: block;
+}
+
+.ra-school-seal .ra-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ra-brand {
+  grid-column: 3;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 4mm;
+  background: var(--ra-primary);
+  box-shadow: var(--ra-shadow);
+}
+
+.ra-brand img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Explicit columns: when the optional logo is absent the first grid cell is
+   empty, but the title and brand must NOT shift into it via auto-placement. */
+.ra-head__main {
+  grid-column: 2;
+  min-width: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 4px;
-  border: 1px solid #e8e8e4;
-  background: #fcfcfb;
-  color: #777873;
-  font-size: 8px;
-  line-height: 11px;
+  gap: 1.2mm;
   text-align: center;
-}
-
-.ra-head__main {
-  flex: 1;
-  min-width: 0;
 }
 
 .ra-title {
   margin: 0;
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  color: var(--ra-primary);
 }
 
-.ra-sub {
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
+.ra-desc {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 9px;
+  line-height: 12.5px;
+  color: var(--ra-muted);
+  text-wrap: balance;
+}
+
+.ra-desc__name,
+.ra-desc__session {
+  font-weight: 700;
+  color: var(--ra-ink-2);
+}
+
+.ra-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5mm;
+}
+
+.ra-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 1mm;
+  padding: 0.7mm 2mm;
+  border: 1px solid var(--ra-line);
+  border-radius: 999px;
+  background: var(--ra-surface);
+  font-size: 7.5px;
+  line-height: 10px;
+  font-weight: 700;
+  color: var(--ra-primary);
+}
+
+.ra-pill svg {
+  width: 2.8mm;
+  height: 2.8mm;
+  color: var(--ra-primary-2);
+}
+
+.ra-pill--topic {
+  border-color: #f2d9ac;
+  background: var(--ra-surface-3);
+  color: var(--ra-orange-ink);
+}
+
+.ra-pill--topic svg {
+  color: var(--ra-orange);
 }
 
 .ra-meta {
-  margin-top: 2px;
-  font-size: 9px;
-  line-height: 14px;
-  color: #777873;
-  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0;
+  font-size: 7.5px;
+  line-height: 11px;
+  font-weight: 500;
+  color: var(--ra-muted);
 }
 
-.ra-head__topic {
-  flex: none;
-  max-width: 46mm;
-  text-align: right;
-  font-size: 9px;
-  line-height: 14px;
-  color: #777873;
+.ra-meta > span + span::before {
+  content: '·';
+  margin: 0 1.5mm;
+  color: var(--ra-line-2);
 }
 
-.ra-head__topic b {
-  display: block;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  color: #20201e;
-}
-
-/* ---------- completeness banner (complete === false) ---------- */
+/* ---------- completeness banner ---------------------------------------- */
 
 .ra-banner {
-  margin-top: 8px;
-  padding: 6px 8px;
-  border: 1px solid #ff7873;
-  background: rgba(255, 120, 115, 0.35);
-  font-size: 10px;
-  line-height: 14px;
-}
-
-/* ---------- sections ---------- */
-
-.ra-section {
-  margin-top: 10px;
-}
-
-.ra-h {
-  margin: 0 0 5px;
-  padding-bottom: 3px;
-  border-bottom: 1px solid #e8e8e4;
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 600;
-}
-
-.ra-profile {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 5px 12px;
-  font-size: 10px;
-  line-height: 14px;
-}
-
-.ra-field__label {
-  display: block;
-  font-size: 8px;
+  flex: none;
+  padding: 1.6mm 2.5mm;
+  border: 1px solid #f6c9c6;
+  border-left: 3px solid var(--ra-coral);
+  border-radius: 2mm;
+  background: var(--ra-coral-soft);
+  font-size: 8.5px;
   line-height: 12px;
-  color: #777873;
-}
-
-.ra-narrative {
-  margin: 0;
-  font-size: 11px;
-  line-height: 16px;
-}
-
-.ra-missions {
-  margin: 0;
-  padding-left: 16px;
-  font-size: 10px;
-  line-height: 15px;
-}
-
-.ra-missions li {
-  margin-bottom: 3px;
-}
-
-.ra-missions b {
   font-weight: 600;
+  color: var(--ra-coral-ink);
 }
 
-/* ---------- outcomes table (activities + stars BB/MB/BSH/BSB + notes) ---------- */
+/* ---------- shared plate ------------------------------------------------ */
 
-.ra-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 10px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
+.ra-card {
+  position: relative;
+  padding: 2.5mm 3mm;
+  border: 1px solid var(--ra-line);
+  border-radius: 3mm;
+  background: var(--ra-surface);
+  box-shadow: var(--ra-shadow);
 }
 
-.ra-table th {
-  padding: 3px 4px;
-  border-bottom: 1px solid #e8e8e4;
-  font-size: 8px;
-  font-weight: 600;
-  color: #777873;
-  text-align: left;
+.ra-card__label {
+  display: flex;
+  align-items: center;
+  gap: 1.5mm;
+  margin: 0 0 2mm;
+  font-size: 8.5px;
+  line-height: 11px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ra-primary);
 }
 
-.ra-table td {
-  padding: 4px;
-  border-bottom: 1px solid #e8e8e4;
-  vertical-align: top;
+.ra-card__label svg {
+  width: 3.4mm;
+  height: 3.4mm;
+  color: var(--ra-orange);
 }
 
-.ra-table .ra-table__star {
-  width: 58px;
+/* ---------- designed empty states -------------------------------------- */
+
+.ra-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1mm;
   text-align: center;
 }
 
-.ra-star {
-  display: inline-block;
-  padding: 1px 7px;
-  border: 1px solid #ffca95;
-  border-radius: 999px;
-  background: rgba(255, 202, 149, 0.35);
-  font-size: 9px;
-  line-height: 13px;
-  font-weight: 600;
-  color: #20201e;
+.ra-empty__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 9mm;
+  height: 9mm;
+  margin-bottom: 0.5mm;
+  border-radius: 50%;
+  background: var(--ra-surface-2);
+  color: var(--ra-primary-2);
 }
 
-.ra-indicator,
-.ra-note {
+.ra-empty__icon svg {
+  width: 5mm;
+  height: 5mm;
+}
+
+.ra-empty__title {
+  font-size: 8.5px;
+  line-height: 12px;
+  font-weight: 700;
+  color: var(--ra-ink-2);
+}
+
+.ra-empty__hint {
+  max-width: 90%;
+  font-size: 7.5px;
+  line-height: 11px;
+  color: var(--ra-muted);
+}
+
+.ra-empty--photo {
+  position: absolute;
+  inset: 0;
+  gap: 1.5mm;
+  background: var(--ra-surface-2);
+}
+
+.ra-empty--photo .ra-empty__icon {
+  width: 16mm;
+  height: 16mm;
+  background: var(--ra-surface);
+  box-shadow: var(--ra-shadow);
+}
+
+.ra-empty--photo .ra-empty__icon svg {
+  width: 9mm;
+  height: 9mm;
+  color: var(--ra-primary-2);
+}
+
+.ra-empty--photo .ra-empty__title {
+  font-size: 10px;
+}
+
+.ra-empty--photo .ra-empty__hint {
+  max-width: 75%;
+}
+
+.ra-empty--badges,
+.ra-empty--missions,
+.ra-empty--narrative,
+.ra-empty--table {
+  min-height: 18mm;
+}
+
+/* ---------- upper block: two columns ----------------------------------- */
+
+.ra-top {
+  display: grid;
+  grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
+  gap: 4mm;
+  flex: none;
+}
+
+.ra-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4mm;
+  min-width: 0;
+}
+
+/* portrait plate — locked 9:16 like the wireframe */
+.ra-photo {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+  margin: 0;
+}
+
+.ra-photo__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border: 1px solid var(--ra-line);
+  border-radius: 2.5mm;
+  background: var(--ra-surface-2);
+}
+
+.ra-photo__frame .ra-img {
+  position: absolute;
+  inset: 0;
   display: block;
-  font-size: 9px;
-  line-height: 13px;
-  color: #777873;
 }
 
-/* ---------- badges + candidate photo ---------- */
+.ra-photo__frame .ra-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ra-photo__caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1mm;
+  align-self: center;
+  padding: 0.6mm 2.5mm;
+  border: 1px solid var(--ra-line);
+  border-radius: 999px;
+  background: var(--ra-surface);
+  font-size: 8px;
+  line-height: 11px;
+  font-weight: 700;
+  color: var(--ra-primary);
+}
+
+.ra-photo__caption svg {
+  width: 2.8mm;
+  height: 2.8mm;
+  color: var(--ra-orange);
+}
+
+/* badge plate — two side-by-side medallions */
+.ra-badges-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
 
 .ra-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3mm;
+  flex: 1 1 auto;
+  align-content: center;
 }
 
 .ra-badge {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border: 1px solid #e8e8e4;
-  border-radius: 8px;
-  font-size: 10px;
-  line-height: 14px;
+  justify-content: center;
+  min-width: 0;
 }
 
-.ra-badge img {
+.ra-badge__medal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18mm;
+  height: 18mm;
+  overflow: hidden;
+  border: 1px solid #f0d5a6;
+  border-radius: 50%;
+  background: var(--ra-surface-3);
+  color: var(--ra-orange-ink);
+  box-shadow: inset 0 0 0 1.2mm rgba(255, 255, 255, 0.75);
+}
+
+.ra-badge__medal .ra-img {
+  position: absolute;
+  inset: 1.5mm;
   display: block;
-  width: 26px;
-  height: 26px;
+}
+
+.ra-badge__medal .ra-img img {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
-.ra-photos {
+.ra-badge__icon {
+  width: 8mm;
+  height: 8mm;
+  color: var(--ra-orange);
+}
+
+/* identity plate — three soft field rows */
+.ra-profile-card {
+  flex: none;
+}
+
+.ra-profile__list {
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 1.5mm;
+  margin: 0;
 }
 
-.ra-photo img {
-  display: block;
-  width: 79px;
-  height: 140px;
-  object-fit: cover;
-  border: 1px solid #e8e8e4;
+.ra-profile__row {
+  display: grid;
+  grid-template-columns: 18mm minmax(0, 1fr);
+  align-items: center;
+  gap: 2mm;
 }
 
-.ra-photo__caption {
-  margin-top: 3px;
+.ra-profile__row dt {
   font-size: 8px;
-  line-height: 12px;
-  color: #777873;
+  line-height: 11px;
+  font-weight: 600;
+  color: var(--ra-muted);
 }
 
-/* ---------- gated images: placeholder until onLoad, error → retry ---------- */
+.ra-profile__row dt::after {
+  content: ':';
+  color: var(--ra-line-2);
+}
+
+.ra-profile__row dd {
+  min-height: 4.5mm;
+  margin: 0;
+  padding: 1mm 2mm;
+  border-radius: 1.5mm;
+  background: var(--ra-surface-2);
+  font-size: 9px;
+  line-height: 12px;
+  font-weight: 700;
+  color: var(--ra-ink);
+}
+
+/* assessment plate — two columns, extends to the bottom of the upper block */
+.ra-table-card {
+  display: flex;
+  flex-direction: column;
+  /* Grow to fill the upper block, but never shrink below the natural height
+     of a long result list — that must reach the single-page scale-to-fit. */
+  flex: 1 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--ra-line);
+  border-radius: 3mm;
+  background: var(--ra-surface);
+  box-shadow: var(--ra-shadow);
+}
+
+.ra-table-card__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2mm;
+  flex: none;
+  padding: 1.6mm 2.5mm;
+  border-bottom: 1px solid var(--ra-line);
+  background: var(--ra-primary-soft);
+}
+
+.ra-table-card__bar .ra-card__label {
+  margin: 0;
+}
+
+.ra-table-card__count {
+  flex: none;
+  padding: 0.5mm 1.8mm;
+  border-radius: 999px;
+  background: var(--ra-surface);
+  font-size: 7px;
+  line-height: 10px;
+  font-weight: 800;
+  color: var(--ra-primary);
+}
+
+.ra-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Let a short result list breathe to the bottom of the plate, the way the
+   wireframe's flexible rows do; long lists keep their natural row height. */
+.ra-table tbody {
+  height: 100%;
+}
+
+.ra-table thead th {
+  padding: 1.5mm 2.5mm;
+  border-bottom: 1px solid var(--ra-line);
+  background: #faf7ff;
+  font-size: 7.5px;
+  line-height: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-align: left;
+  color: var(--ra-primary-2);
+}
+
+.ra-table tbody th,
+.ra-table tbody td {
+  padding: 1.5mm 2.5mm;
+  border-bottom: 1px solid #f1ebf8;
+  vertical-align: middle;
+  text-align: left;
+  font-weight: 400;
+}
+
+.ra-table tbody tr:last-child th,
+.ra-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ra-table .ra-table__star {
+  width: 24mm;
+  text-align: center;
+}
+
+.ra-table thead .ra-table__star {
+  text-align: center;
+}
+
+.ra-table__name {
+  display: block;
+  font-size: 9px;
+  line-height: 12.5px;
+  font-weight: 700;
+  color: var(--ra-ink);
+}
+
+.ra-table__detail {
+  display: block;
+  margin-top: 0.4mm;
+  font-size: 7.5px;
+  line-height: 10.5px;
+  color: var(--ra-muted);
+}
+
+.ra-indicator::after {
+  content: '·';
+  margin: 0 1mm;
+  color: var(--ra-line-2);
+}
+
+.ra-note {
+  font-weight: 600;
+  color: var(--ra-primary-2);
+}
+
+/* Level-coded, always paired with its BB/MB/BSH/BSB label. */
+.ra-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1mm;
+  padding: 0.8mm 2mm;
+  border-radius: 999px;
+  background: var(--ra-surface-2);
+  font-size: 8px;
+  line-height: 11px;
+  font-weight: 800;
+  color: var(--ra-primary);
+}
+
+.ra-star svg {
+  width: 3mm;
+  height: 3mm;
+}
+
+.ra-star[data-level='2'] {
+  background: var(--ra-surface-3);
+  color: var(--ra-orange-ink);
+}
+
+.ra-star[data-level='2'] svg {
+  color: var(--ra-orange);
+}
+
+.ra-star[data-level='3'] {
+  background: #ffe2b8;
+  color: #784100;
+}
+
+.ra-star[data-level='3'] svg {
+  color: #d97a06;
+}
+
+.ra-star[data-level='4'] {
+  background: var(--ra-coral-soft);
+  color: var(--ra-coral-ink);
+}
+
+.ra-star[data-level='4'] svg {
+  color: var(--ra-coral);
+}
+
+.ra-table__blank {
+  padding: 0 !important;
+}
+
+/* ---------- lower block: missions | narrative -------------------------- */
+
+.ra-bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4mm;
+  /* Fill the page, never clip a long mission list or narrative. */
+  flex: 1 0 auto;
+  min-height: 34mm;
+}
+
+.ra-missions-card,
+.ra-narrative-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.ra-missions {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+  margin: auto 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ra-missions li {
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+  padding: 1mm 1.5mm;
+  border-radius: 1.5mm;
+  background: #faf7ff;
+  font-size: 9px;
+  line-height: 12px;
+  font-weight: 600;
+  color: var(--ra-ink-2);
+}
+
+.ra-missions__box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 3.2mm;
+  height: 3.2mm;
+  border: 1.4px solid var(--ra-primary-2);
+  border-radius: 1mm;
+  background: var(--ra-surface);
+}
+
+.ra-missions__box svg {
+  width: 2.2mm;
+  height: 2.2mm;
+  color: var(--ra-primary);
+  opacity: 0.25;
+}
+
+.ra-missions-card .ra-empty,
+.ra-narrative-card .ra-empty {
+  margin: auto 0;
+}
+
+.ra-quote {
+  position: relative;
+  margin: auto 0;
+  padding: 2mm 3mm;
+  border-left: 2px solid var(--ra-primary-2);
+  border-radius: 0 2.5mm 2.5mm 0;
+  background: var(--ra-surface-2);
+}
+
+.ra-quote::before {
+  content: '“';
+  position: absolute;
+  top: -2mm;
+  right: 2.5mm;
+  font-family: Georgia, serif;
+  font-size: 22px;
+  line-height: 1;
+  color: #d8c6ef;
+}
+
+.ra-narrative {
+  max-width: 62ch;
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 15px;
+  color: var(--ra-ink-2);
+}
+
+/* ---------- footer: signature ------------------------------------------ */
+
+.ra-sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'note block'
+    'copy copy';
+  align-items: end;
+  gap: 2.5mm 6mm;
+  flex: none;
+  padding-top: 3mm;
+  border-top: 2px solid var(--ra-primary-soft);
+}
+
+.ra-sign__note {
+  grid-area: note;
+  min-width: 0;
+  font-size: 7.5px;
+  line-height: 11px;
+  font-weight: 500;
+  color: var(--ra-muted);
+}
+
+.ra-sign__block {
+  grid-area: block;
+  flex: none;
+  width: 52mm;
+  padding: 3mm 4mm;
+  border: 1px solid var(--ra-line);
+  border-top: 3px solid var(--ra-primary);
+  border-radius: 2.5mm;
+  background: var(--ra-surface);
+  box-shadow: var(--ra-shadow);
+  text-align: center;
+}
+
+.ra-sign__head {
+  margin: 0;
+  font-size: 9px;
+  line-height: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ra-primary);
+}
+
+.ra-sign__date {
+  margin-top: 0.5mm;
+  font-size: 7.5px;
+  line-height: 10px;
+  font-weight: 600;
+  color: var(--ra-muted);
+}
+
+/* Deliberately blank: room reserved for a real handwritten signature. */
+.ra-sign__space {
+  height: 12mm;
+  margin: 2mm 0 1.5mm;
+  border-bottom: 1px solid var(--ra-line-2);
+}
+
+.ra-sign__name {
+  margin: 0;
+  padding-top: 1mm;
+  font-family: var(--ra-sans);
+  font-size: 10px;
+  line-height: 13px;
+  font-weight: 800;
+  font-style: normal;
+  letter-spacing: -0.02em;
+  color: var(--ra-ink);
+}
+
+/* Deliberately quiet: one hairline and three small credits, no badge or box. */
+.ra-sign__copyright {
+  grid-area: copy;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1mm 4mm;
+  padding-top: 1.5mm;
+  border-top: 1px solid var(--ra-line);
+  font-size: 7px;
+  line-height: 10px;
+  font-weight: 500;
+  color: var(--ra-muted);
+}
+
+/* ---------- gated images: placeholder until onLoad, error → retry ------ */
 
 .ra-img {
   position: relative;
@@ -313,56 +898,41 @@
   justify-content: center;
   gap: 4px;
   box-sizing: border-box;
-  border: 1px dashed #e8e8e4;
-  background: #fcfcfb;
-  color: #777873;
+  border: 1px dashed var(--ra-line-2);
+  border-radius: inherit;
+  background: var(--ra-surface-2);
+  color: var(--ra-primary);
+  font-family: var(--ra-sans);
   font-size: 8px;
   line-height: 11px;
+  font-weight: 600;
   text-align: center;
 }
 
 .ra-img__ph button {
   padding: 2px 6px;
-  border: 1px solid #e8e8e4;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #8140dc;
+  border: 1px solid var(--ra-line-2);
+  border-radius: 999px;
+  background: var(--ra-surface);
+  color: var(--ra-primary);
+  font-family: var(--ra-sans);
   font-size: 8px;
   line-height: 11px;
+  font-weight: 700;
   cursor: pointer;
 }
 
-/* ---------- attestation (LIVE owner name + role) ---------- */
-
-.ra-sign {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 14px;
-  padding-top: 8px;
-  border-top: 1px solid #e8e8e4;
-  text-align: center;
+.ra-img__ph button:hover {
+  border-color: var(--ra-primary);
 }
 
-.ra-sign__label {
-  font-size: 8px;
-  line-height: 12px;
-  color: #777873;
-}
+/* ---------- print & motion --------------------------------------------- */
 
-.ra-sign__name {
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
+@media (prefers-reduced-motion: reduce) {
+  .ra-img img {
+    transition: none;
+  }
 }
-
-.ra-sign__role {
-  font-size: 9px;
-  line-height: 13px;
-  color: #777873;
-}
-
-/* ---------- print: @page supplies the 10mm margins, node fills the sheet ---------- */
 
 @media print {
   .report-a4 {

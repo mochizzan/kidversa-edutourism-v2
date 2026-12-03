@@ -38,7 +38,7 @@ func TestLiveGmailSMTPResetMail(t *testing.T) {
 	require.Equal(t, "smtp.gmail.com", s.cfg.SMTPHost, "live test is scoped to Google SMTP")
 	require.Equal(t, s.cfg.SMTPUser, s.cfg.SMTPFrom, "From must match the authenticated Gmail account")
 
-	err := s.sendResetMail(s.cfg.SMTPUser, code)
+	err := s.sendResetMail(s.cfg.SMTPUser, "Kidversa", code, time.Now())
 	require.NoError(t, err, "Google SMTP must STARTTLS, accept the app password and queue the reset mail")
 }
 

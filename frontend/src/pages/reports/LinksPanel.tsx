@@ -12,6 +12,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import StatusPill from '../../components/StatusPill'
 import { api, errorCode } from '../../lib/api'
 import { copyText, type PublicLink } from '../../lib/session-contracts'
+import './reports-panels-touch.css'
 
 export interface LinksPanelProps {
   prefix: string
@@ -53,8 +54,15 @@ export default function LinksPanel({ prefix, links, onChanged }: LinksPanelProps
   const firstToken = links[0]?.token ?? ''
 
   return (
-    <Card style={{ marginBottom: 16 }}>
-      <Flex justify="space-between" align="flex-start" gap="middle" wrap style={{ marginBottom: 8 }}>
+    <Card className="kv-report-panel kv-links-panel" style={{ marginBottom: 16 }}>
+      <Flex
+        className="kv-report-panel__head"
+        justify="space-between"
+        align="flex-start"
+        gap="middle"
+        wrap
+        style={{ marginBottom: 8 }}
+      >
         <Typography.Title level={2} className="kv-card-title">
           {t('reports.links')}
         </Typography.Title>

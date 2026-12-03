@@ -13,6 +13,11 @@
  *   and retries the original request exactly once — no loop.
  * - On RATE_LIMITED the Retry-After header (seconds) is exposed as
  *   ApiError.retryAfter; waiting/behaviour is the caller's decision.
+ * - `api.streamPost()` is the SSE companion: same POST headers/envelope
+ *   semantics, but it parses a `text/event-stream` body (`delta` / `done` /
+ *   `error` frames) instead of a single JSON envelope. A JSON handshake is
+ *   handled exactly like `call()` — including the older-server `{data}`
+ *   fallback, which resolves directly with no stream.
  */
 
 export class ApiError extends Error {
@@ -162,6 +167,19 @@ function parseRetryAfter(value: string | null): number | undefined {
   return undefined
 }
 
+type ErrorBody = { code?: unknown; message?: unknown } & Record<string, unknown>
+
+/** One `{error:{…}}` → ApiError conversion, shared by REST and stream handshakes. */
+function envelopeError(error: ErrorBody, res: Response): ApiError {
+  const { code: rawCode, message: rawMessage, ...extraKeys } = error
+  const code = typeof rawCode === 'string' ? rawCode : 'INTERNAL'
+  const message = typeof rawMessage === 'string' ? rawMessage : code
+  const retryAfter =
+    code === 'RATE_LIMITED' ? parseRetryAfter(res.headers.get('Retry-After')) : undefined
+  const details = Object.keys(extraKeys).length > 0 ? extraKeys : undefined
+  return new ApiError(code, message, retryAfter, details)
+}
+
 async function call<T>(method: string, path: string, opts: CallOptions = {}): Promise<Envelope<T>> {
   const url = buildUrl(path, opts.params)
   let res: Response
@@ -189,13 +207,8 @@ async function call<T>(method: string, path: string, opts: CallOptions = {}): Pr
     error?: { code?: unknown; message?: unknown } & Record<string, unknown>
   } | null
   if (env && typeof env === 'object' && env.error) {
-    const { code: rawCode, message: rawMessage, ...extraKeys } = env.error
-    const code = typeof rawCode === 'string' ? rawCode : 'INTERNAL'
-    const message = typeof rawMessage === 'string' ? rawMessage : code
-    const retryAfter =
-      code === 'RATE_LIMITED' ? parseRetryAfter(res.headers.get('Retry-After')) : undefined
-    const details = Object.keys(extraKeys).length > 0 ? extraKeys : undefined
-    const err = new ApiError(code, message, retryAfter, details)
+    const err = envelopeError(env.error, res)
+    const code = err.code
 
     if (code === 'INVALID_TOKEN' && !opts.skipAuthRefresh && accessToken) {
       // Refresh once, then retry the original request exactly once.
@@ -215,6 +228,205 @@ async function call<T>(method: string, path: string, opts: CallOptions = {}): Pr
 
   if (env && typeof env === 'object' && 'data' in env) return env as Envelope<T>
   throw new ApiError('INTERNAL', 'response is not a valid envelope')
+}
+
+/* ------------------------------------------------------------------ *
+ * Streaming POST (SSE)
+ * ------------------------------------------------------------------ */
+
+export interface StreamHandlers {
+  /** Called for each `delta` frame, in arrival order, with its text chunk. */
+  onDelta(text: string): void
+}
+
+interface SseFrame {
+  event: string
+  data: string
+}
+
+/**
+ * Incremental SSE frame parser over a fetch response body. SSE frames are
+ * separated by a blank line; `data:` fields (possibly several, possibly split
+ * across network chunks) join with `\n`. Handles CRLF, LF and bare CR, a CRLF
+ * pair split across two reads, and a final frame without a trailing blank
+ * line. The reader lock is always released (including on `for await` break).
+ */
+async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let event = ''
+  const dataLines: string[] = []
+
+  const takeFrame = (): SseFrame | null => {
+    if (event === '' && dataLines.length === 0) return null
+    const frame: SseFrame = { event: event || 'message', data: dataLines.join('\n') }
+    event = ''
+    dataLines.length = 0
+    return frame
+  }
+
+  const handleLine = (raw: string): SseFrame | null => {
+    if (raw === '') return takeFrame() // blank line = dispatch the frame
+    if (raw.startsWith(':')) return null // heartbeat / comment
+    const colon = raw.indexOf(':')
+    const field = colon === -1 ? raw : raw.slice(0, colon)
+    let value = colon === -1 ? '' : raw.slice(colon + 1)
+    if (value.startsWith(' ')) value = value.slice(1)
+    if (field === 'event') event = value
+    else if (field === 'data') dataLines.push(value)
+    return null // id:/retry: are irrelevant to this request/response contract
+  }
+
+  function* consume(atEof: boolean): Generator<SseFrame> {
+    for (;;) {
+      let cut = -1
+      let next = 0
+      for (let i = 0; i < buffer.length; i += 1) {
+        const char = buffer[i]
+        if (char === '\n' || (char === '\r' && (atEof || i + 1 < buffer.length))) {
+          cut = i
+          next = char === '\r' && buffer[i + 1] === '\n' ? i + 2 : i + 1
+          break
+        }
+        if (char === '\r' && !atEof && i + 1 === buffer.length) break // CRLF may span reads
+      }
+      if (cut === -1) return
+      const frame = handleLine(buffer.slice(0, cut))
+      buffer = buffer.slice(next)
+      if (frame) yield frame
+    }
+  }
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      yield* consume(false)
+    }
+    buffer += decoder.decode() // flush a dangling multi-byte sequence
+    yield* consume(true)
+    if (buffer !== '') {
+      const frame = handleLine(buffer) // last line, no line break
+      buffer = ''
+      if (frame) yield frame
+    }
+    const last = takeFrame() // last frame, no trailing blank line
+    if (last) yield last
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+/**
+ * POST that consumes an SSE response: `delta` → handlers.onDelta(chunk),
+ * `done` → resolves with the returned payload, `error` → rejects with ApiError.
+ *
+ * Headers are exactly a normal POST's (Bearer + X-School-ID + auto
+ * X-Idempotency-Key from `buildHeaders`), so the stream route needs no special
+ * auth handling. If the server answers a JSON envelope instead (handshake
+ * failure, or an older server without the stream route), the SAME envelope
+ * rules as `call()` apply: INVALID_TOKEN refreshes and retries once,
+ * SCHOOL_MISMATCH heals once, ACCOUNT_INACTIVE reports expiry, and a `{data}`
+ * envelope resolves directly — that is the non-streaming fallback.
+ * `opts.signal` aborts both the handshake and the body read.
+ */
+function streamPost<T>(
+  path: string,
+  handlers: StreamHandlers,
+  opts: Omit<CallOptions, 'json' | 'params'> = {},
+): Promise<T> {
+  const attempt = async (skipRefresh: boolean): Promise<T> => {
+    let res: Response
+    try {
+      res = await fetch(path, {
+        method: 'POST',
+        headers: buildHeaders('POST', path, { ...opts, skipAuthRefresh: skipRefresh }),
+        cache: 'no-store',
+        signal: opts.signal,
+      })
+    } catch (failure) {
+      if (opts.signal?.aborted) throw failure // AbortSignal: propagate cancellation
+      throw new ApiError('INTERNAL', 'network request failed')
+    }
+
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
+    if (!contentType.includes('text/event-stream')) {
+      // JSON handshake (failure or the older non-streaming route): branch on
+      // the envelope, never on HTTP status — identical to call().
+      let payload: unknown
+      try {
+        payload = await res.json()
+      } catch {
+        throw new ApiError('INTERNAL', `non-JSON response (HTTP ${res.status})`)
+      }
+      const env = payload as { data?: T; error?: ErrorBody } | null
+      if (env && typeof env === 'object' && env.error) {
+        const err = envelopeError(env.error, res)
+        if (err.code === 'INVALID_TOKEN' && !skipRefresh && accessToken) {
+          const token = await refreshAccessToken()
+          if (token) return attempt(true)
+          throw err // dead session: expiry handler already ran
+        }
+        if (err.code === 'SCHOOL_MISMATCH' && healSchoolHeader()) return attempt(true)
+        if (err.code === 'ACCOUNT_INACTIVE') sessionExpiredHandler?.()
+        throw err
+      }
+      if (env && typeof env === 'object' && 'data' in env) return env.data as T
+      throw new ApiError('INTERNAL', 'response is not a valid envelope')
+    }
+
+    if (!res.body) throw new ApiError('INTERNAL', 'stream response has no body')
+
+    const frameJson = (frame: SseFrame): Record<string, unknown> => {
+      try {
+        const value: unknown = JSON.parse(frame.data)
+        if (value === null || typeof value !== 'object') throw new Error('not an object')
+        return value as Record<string, unknown>
+      } catch {
+        throw new ApiError('INTERNAL', 'invalid stream frame payload')
+      }
+    }
+
+    let done: T | null = null
+    try {
+      for await (const frame of sseEvents(res.body)) {
+        if (frame.event === 'delta') {
+          const data = frameJson(frame)
+          if (typeof data.text === 'string') handlers.onDelta(data.text)
+        } else if (frame.event === 'done') {
+          const data = frameJson(frame)
+          if (data.narrative === undefined || data.narrative === null) {
+            throw new ApiError('INTERNAL', 'stream done frame missing narrative')
+          }
+          done = data.narrative as T
+          break // the server closes right after `done`
+        } else if (frame.event === 'error') {
+          const data = frameJson(frame)
+          const code = typeof data.code === 'string' ? data.code : 'INTERNAL'
+          const message = typeof data.message === 'string' ? data.message : code
+          const err = new ApiError(code, message)
+          if (code === 'INVALID_TOKEN' && !skipRefresh && accessToken) {
+            // Refresh once, restart the stream exactly once — no loop. The
+            // caller restores its pre-stream text on failure, so any chunks
+            // delivered before the error cannot survive a retry.
+            const token = await refreshAccessToken()
+            if (token) return attempt(true)
+          }
+          if (code === 'ACCOUNT_INACTIVE') sessionExpiredHandler?.()
+          throw err
+        }
+      }
+    } catch (failure) {
+      if (opts.signal?.aborted) throw failure
+      if (failure instanceof ApiError) throw failure
+      throw new ApiError('INTERNAL', 'stream read failed')
+    }
+    if (done === null) throw new ApiError('INTERNAL', 'stream ended before completion')
+    return done
+  }
+  return attempt(false)
 }
 
 async function doRefresh(): Promise<string | null> {
@@ -384,4 +596,4 @@ function uploadWithProgress<T>(
   return attempt(false)
 }
 
-export const api = { get, post, put, patch, del, list, upload, uploadWithProgress }
+export const api = { get, post, put, patch, del, list, upload, uploadWithProgress, streamPost }

@@ -15,8 +15,8 @@
  * (02§2c routing table) — no polling.
  */
 import { useRef, useState } from 'react'
-import { Alert, App as AntApp, Button, Card, DatePicker, Form, Input, Select, Space, Steps, TimePicker, Typography } from 'antd'
-import { ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { Alert, App as AntApp, Button, Card, DatePicker, Form, Input, Select, Space, Steps, TimePicker, Typography, Upload } from 'antd'
+import { ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import PageHeader from '../../components/PageHeader'
@@ -24,7 +24,7 @@ import { errorCode, api, ApiError } from '../../lib/api'
 import dayjs from '../../lib/dayjs'
 import { useListLoader } from '../../lib/list'
 import type { ChildRow } from '../../lib/session-contracts'
-import { MAX_NOTE, MAX_SHORT_TEXT } from '../../lib/validation'
+import { IMAGE_ACCEPT, MAX_NOTE, MAX_SHORT_TEXT, isAcceptedImage } from '../../lib/validation'
 import { ChildPicker, OwnerPicker } from './controls'
 import { validateSessionMeta } from './meta'
 
@@ -55,6 +55,11 @@ export default function SessionCreatePage() {
   const [startTime, setStartTime] = useState('')
   const [endTime, setEndTime] = useState('')
   const [location, setLocation] = useState('')
+  // Optional second brand logo for the report's top-left slot. Uploaded before
+  // create so the session row is written once; the returned relative path is
+  // cached so a failed create can be retried without re-uploading the bytes.
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [uploadedLogoPath, setUploadedLogoPath] = useState<string | null>(null)
   const [groups, setGroups] = useState<GroupDraft[]>([])
   const [metaErrors, setMetaErrors] = useState<Record<string, string>>({})
   const [groupErrors, setGroupErrors] = useState<Record<number, string>>({})
@@ -100,6 +105,11 @@ export default function SessionCreatePage() {
   const updateGroup = (key: number, patch: Partial<GroupDraft>) =>
     setGroups((list) => list.map((group) => (group.key === key ? { ...group, ...patch } : group)))
 
+  const clearLogo = () => {
+    setLogoFile(null)
+    setUploadedLogoPath(null)
+  }
+
   async function submit() {
     const errors: Record<number, string> = {}
     for (const group of groups) {
@@ -112,6 +122,18 @@ export default function SessionCreatePage() {
     setSubmitting(true)
     setSubmitError(null)
     try {
+      let logoPath = uploadedLogoPath
+      if (logoFile && !logoPath) {
+        const form = new FormData()
+        form.append('file', logoFile)
+        const uploaded = await api.upload<{ path: string }>(
+          '/api/sessions/logo',
+          form,
+          crypto.randomUUID(),
+        )
+        logoPath = uploaded.path
+        setUploadedLogoPath(logoPath)
+      }
       const created = await api.post<{ session_id: number }>('/api/sessions', {
         program_id: programId,
         name: name.trim(),
@@ -120,6 +142,7 @@ export default function SessionCreatePage() {
         start_time: startTime ? `${startTime}:00` : undefined,
         end_time: endTime ? `${endTime}:00` : undefined,
         location: location.trim(),
+        logo_path: logoPath ?? undefined,
         groups:
           groups.length > 0
             ? groups.map((group) => ({
@@ -272,6 +295,28 @@ export default function SessionCreatePage() {
               placeholder={t('form.locationPlaceholder')}
               onChange={(event) => setLocation(event.target.value)}
             />
+          </Form.Item>
+          <Form.Item label={t('form.brandLogo')} extra={t('form.brandLogoHint')}>
+            <Upload
+              accept={IMAGE_ACCEPT}
+              maxCount={1}
+              fileList={logoFile ? [{ uid: 'brand-logo', name: logoFile.name, status: 'done' }] : []}
+              beforeUpload={(file) => {
+                if (!isAcceptedImage(file)) {
+                  message.error(t('form.brandLogoInvalid'))
+                  return Upload.LIST_IGNORE
+                }
+                setLogoFile(file)
+                setUploadedLogoPath(null)
+                return false // hold in local state; uploaded with the create submit
+              }}
+              onRemove={() => {
+                clearLogo()
+                return true
+              }}
+            >
+              <Button icon={<UploadOutlined />}>{t('form.brandLogoButton')}</Button>
+            </Upload>
           </Form.Item>
         </Form>
       ) : null}

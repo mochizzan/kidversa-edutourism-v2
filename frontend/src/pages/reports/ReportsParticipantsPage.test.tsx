@@ -1,5 +1,5 @@
 /**
- * `/sessions/:sid/reports/topics/:stid` (REQ9): the participant table for one
+ * `/reports/:sid/topics/:stid` (REQ9): the participant table for one
  * topic. Rows come from the session reports matrix scoped by `stid`; each row
  * opens the focused child report page, and the batch toolbar is the submit
  * action. The header links back to the topic picker with an explicit button.
@@ -16,12 +16,12 @@ import { detailFixture, reportsRow } from '../../test/helpers.cov-session'
 import type { RouteObject } from 'react-router'
 
 const ROUTES: RouteObject[] = [
-  { path: '/sessions/:sid/reports/topics/:stid', element: <ReportsParticipantsPage /> },
+  { path: '/reports/:sid/topics/:stid', element: <ReportsParticipantsPage /> },
   {
-    path: '/sessions/:sid/reports/topics/:stid/children/:cid',
+    path: '/reports/:sid/topics/:stid/children/:cid',
     element: <div>Rapor anak</div>,
   },
-  { path: '/sessions/:sid/reports/topics', element: <div>Daftar topik</div> },
+  { path: '/reports/:sid/topics', element: <div>Daftar topik</div> },
 ]
 
 describe('reports participants page', () => {
@@ -37,7 +37,7 @@ describe('reports participants page', () => {
       ),
     )
     const user = userEvent.setup()
-    renderApp(null, { routes: ROUTES, route: '/sessions/1/reports/topics/3' })
+    renderApp(null, { routes: ROUTES, route: '/reports/1/topics/3' })
 
     // The stid scope keeps only topic 3 rows (child 2 appears twice in the
     // raw matrix but once here).
@@ -56,7 +56,7 @@ describe('reports participants page', () => {
       http.get('/api/sessions/1/reports', () => ok([reportsRow(2, 'Aisyah Putri')])),
     )
     const user = userEvent.setup()
-    renderApp(null, { routes: ROUTES, route: '/sessions/1/reports/topics/3' })
+    renderApp(null, { routes: ROUTES, route: '/reports/1/topics/3' })
 
     await screen.findByText('Aisyah Putri', {}, { timeout: 5000 })
     await user.click(screen.getByRole('button', { name: /Kembali ke topik/ }))
@@ -65,7 +65,7 @@ describe('reports participants page', () => {
 
   it('an unknown topic renders NOT_FOUND instead of an empty participant table', async () => {
     server.use(http.get('/api/sessions/1', () => ok(detailFixture({ status: 'OPENED' }))))
-    renderApp(null, { routes: ROUTES, route: '/sessions/1/reports/topics/99' })
+    renderApp(null, { routes: ROUTES, route: '/reports/1/topics/99' })
 
     expect(await screen.findByText('Data tidak ditemukan.')).toBeInTheDocument()
   })

@@ -1,0 +1,139 @@
+/*
+ * Shared A4 preview chrome — wrapper ONLY. The card itself lives in the frozen
+ * report.css and stays a fixed 210 × 297 mm page; nothing here reflows it.
+ * Everything in this file is preview-only chrome: framing, export controls,
+ * the scale-to-fit notice, or the print reset that restores 1:1 A4 output.
+ * None of it lives inside #report-a4, which is the exact PNG/PDF capture node.
+ *
+ * Visual idea: "paper on a mat". The mat is this preview frame (neutral surface,
+ * hairline border, modest radius, even padding); the sheet is the stage inside
+ * it (single stronger hairline + a one-step shadow). No shadow or transform is
+ * ever placed on #report-a4 itself.
+ */
+
+.rp-preview {
+  width: 100%;
+  /* A snug mat: the sheet is a fixed 210mm page, so the frame only needs its
+     own padding and hairlines around it — no dead space inside the card. */
+  max-width: calc(210mm + 2 * var(--kv-space-4) + 2px);
+  margin-inline: auto;
+  padding: var(--kv-space-4);
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-card);
+  background: var(--kv-surface);
+}
+
+.rp-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kv-space-2);
+  margin-bottom: var(--kv-space-4);
+}
+
+.rp-preview__title {
+  min-width: 0;
+}
+
+.rp-preview__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kv-space-2);
+}
+
+/* Measurement box. Deliberately padding-free: clientWidth here is the space
+   actually available to the sheet, so the scale-to-fit math stays exact. */
+.rp-preview__frame {
+  width: 100%;
+}
+
+/* The paper edge: one quiet hairline plus a restrained shadow. Both sit on the
+   stage, never on the export node inside it. */
+.rp-preview__stage {
+  position: relative;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--kv-border-strong);
+  background: var(--kv-canvas);
+  box-shadow: 0 1px 2px rgba(32, 32, 30, 0.06);
+}
+
+.rp-preview__scaler {
+  transform-origin: top left;
+}
+
+/*
+ * Scale-to-fit notice: preview-only chrome OUTSIDE the mat and completely
+ * outside #report-a4. export.ts captures #report-a4 only, so this line can
+ * never be baked into a downloaded PNG/PDF. Neutral and quiet — it explains
+ * the preview, it is not a report finding.
+ */
+.rp-preview__notice {
+  margin: var(--kv-space-2) 0 0;
+  color: var(--kv-text-2);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Phone: controls stack BELOW the title, full width, 44 px hit areas. */
+@media (max-width: 480px) {
+  .rp-preview__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rp-preview__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rp-preview__actions .ant-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .rp-preview__actions .ant-btn {
+    min-height: 44px;
+  }
+}
+
+/*
+ * Browser print: inline stage width/height and the scaler transform are
+ * preview-only and would otherwise survive into print, clipping the sheet.
+ * Reset them with !important so the fixed A4 node prints 1:1 (report.css
+ * @page supplies the 10 mm margins). Never hide the node containing
+ * #report-a4 — only the export chrome is removed from the printed page.
+ */
+@media print {
+  .rp-preview {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  .rp-preview__stage,
+  .rp-preview__scaler {
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    transform: none !important;
+    transform-origin: top left !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+
+  /* Only export chrome and the preview-only notice are removed; the sheet
+     stays in the print DOM so browser print still yields 1:1 A4. */
+  .rp-preview__actions,
+  .rp-preview__notice {
+    display: none !important;
+  }
+}

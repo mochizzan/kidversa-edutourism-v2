@@ -140,7 +140,15 @@ export function idleStream(path: string): HttpHandler {
 
 export function reportData(overrides: Partial<ReportData> = {}): ReportData {
   return {
-    session: { id: 5, name: 'Kelas Batik', date: '2026-10-09', location: 'Museum Tekstil', status: 'FINISHED' },
+    session: {
+      id: 5,
+      name: 'Kelas Batik',
+      date: '2026-10-09',
+      location: 'Museum Tekstil',
+      status: 'FINISHED',
+      school_name: 'Kidversa',
+      logo_url: null,
+    },
     program: { name: 'Eksplorasi Kota' },
     topic: { stid: 3, name: 'Batik Nusantara' },
     child: {

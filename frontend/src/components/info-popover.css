@@ -1,0 +1,21 @@
+/* Shared rich-detail popover (InfoPopover.tsx): white surface, hairline
+   border and the house 11px type scale — the same vocabulary as the rest of
+   the editorial chrome. Only existing --kv-* tokens are used. */
+
+.kv-info-popover .ant-popover-inner {
+  border: 1px solid var(--kv-border);
+  border-radius: var(--kv-radius-card);
+  background: var(--kv-canvas);
+}
+
+.kv-info-popover .ant-popover-arrow::before,
+.kv-info-popover .ant-popover-arrow::after {
+  border-color: var(--kv-border);
+  background: var(--kv-canvas);
+}
+
+.kv-info-popover .ant-popover-inner-content {
+  color: var(--kv-text);
+  font-size: 11px;
+  line-height: 16px;
+}

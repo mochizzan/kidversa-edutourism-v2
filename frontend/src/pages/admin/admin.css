@@ -4,10 +4,6 @@
   margin-bottom: var(--kv-space-4);
 }
 
-.kv-list-error {
-  margin-bottom: var(--kv-space-4);
-}
-
 /* Profile photo card (spec 09): avatar + entry button side by side. */
 
 .kv-profile-photo {
@@ -16,3 +12,77 @@
   gap: var(--kv-space-4);
 }
 
+/*
+ * One shared touch query for the masters / people / schools list pages.
+ * The shell owns the global antd chrome in index.css; these rules cover the
+ * page-local small controls. Desktop density is unchanged — every control only
+ * grows to a 44×44 hit area on a small viewport or a coarse pointer.
+ */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  /* Filter tray: stack the fields, clear action becomes a full tap row. */
+  .kv-list-filters .kv-filterbar__row {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .kv-list-filters .kv-filterbar__clear.ant-btn {
+    align-self: flex-start;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Retry action on an inline list error is a `size="small"` button. */
+  .kv-list-error .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Form-modal footers keep their labels but gain a real hit area. */
+  .ant-modal-footer .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Modal close, tabs, segmented and pagination are antd defaults (~22-32px). */
+  .ant-modal-close,
+  .ant-modal-close-x {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+
+  .ant-tabs-tab,
+  .ant-tabs-tab-btn,
+  .ant-segmented-item {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ant-pagination .ant-pagination-item,
+  .ant-pagination .ant-pagination-prev .ant-pagination-item-link,
+  .ant-pagination .ant-pagination-next .ant-pagination-item-link,
+  .ant-pagination .ant-pagination-options .ant-select-selector {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Small text buttons in card headers (e.g. profile sections). */
+  .ant-card-head .ant-btn,
+  .ant-card-extra .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Photo card: avatar above the change button on narrow screens. */
+  .kv-profile-photo {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
