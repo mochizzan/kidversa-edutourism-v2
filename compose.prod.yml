@@ -1,0 +1,107 @@
+# Production stack for Kidversa EduTourism v2.
+#
+# Pulls the prebuilt :latest images from GHCR; it never builds locally.
+# Deploy from a repo checkout because wa-ua.cjs is bind-mounted into `wa`.
+#
+#   docker compose -f compose.prod.yml pull
+#   docker compose -f compose.prod.yml up -d
+#   docker compose -f compose.prod.yml ps
+#
+# Requires a production .env next to this file (same keys as .env.example).
+# Set CORS_ALLOWED_ORIGINS and PUBLIC_WEB_BASE_URL to the public HTTPS origin.
+# Terminate TLS at a reverse proxy in front of :8002; keep :8003 reachable
+# because the SPA opens the OpenWA dashboard there for QR pairing.
+#
+# Images use :latest. For an immutable deploy, replace :latest with a digest.
+
+name: kidversa-edutourism-v2
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: mariadb:12.3
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD is required}
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-kidversa}
+      MARIADB_USER: ${MARIADB_USER:-kidversa}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?MARIADB_PASSWORD is required}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - ./data/mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: *default-logging
+
+  api:
+    image: ghcr.io/mochizzan/kidversa-edutourism-v2-api:latest
+    pull_policy: always
+    env_file: [.env]
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "3000"
+    volumes:
+      - ./data/uploads:/data/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/livez && curl -fsS http://localhost:3000/readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *default-logging
+
+  web:
+    image: ghcr.io/mochizzan/kidversa-edutourism-v2-web:latest
+    pull_policy: always
+    ports:
+      - "8002:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+
+  wa:
+    image: ghcr.io/mochizzan/kidversa-edutourism-v2-wa:latest
+    pull_policy: always
+    env_file: [.env]
+    ports:
+      - "8003:2785"
+    environment:
+      NODE_OPTIONS: --require=/opt/wa-ua.cjs
+      WWEBJS_AUTH_TIMEOUT_MS: "120000"
+      WWEBJS_WEB_VERSION: "${WWEBJS_WEB_VERSION:-2.3000.1055837054-alpha}"
+    volumes:
+      - ./data/openwa:/app/data
+      - ./ops/openwa/wa-ua.cjs:/opt/wa-ua.cjs:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:2785/api/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *default-logging
