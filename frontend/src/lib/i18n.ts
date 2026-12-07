@@ -17,6 +17,7 @@ export const NAMESPACES = [
   'session',
   'assessment',
   'report',
+  'guide',
 ] as const
 
 const localeFiles = import.meta.glob('../locales/*/*.json', {

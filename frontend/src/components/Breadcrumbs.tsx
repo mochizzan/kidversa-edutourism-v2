@@ -125,6 +125,8 @@ function buildCrumbs(
       return [{ key: 'schools', label: t('schools') }]
     case 'profile':
       return [{ key: 'profile', label: t('profile') }]
+    case 'guide':
+      return [{ key: 'guide', label: t('guide') }]
     default:
       return [home]
   }

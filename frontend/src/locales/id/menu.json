@@ -28,6 +28,8 @@
   "pendingApprovals": "{{count}} persetujuan menunggu",
   "profile": "Profil",
   "settings": "Pengaturan",
+  "guide": "Panduan",
+  "openGuide": "Buka panduan",
   "logout": "Keluar",
   "breadcrumb": {
     "label": "Jejak navigasi",
@@ -36,6 +38,7 @@
     "gallery": "Galeri",
     "childGallery": "Galeri anak",
     "capture": "Kamera",
-    "assessment": "Penilaian"
+    "assessment": "Penilaian",
+    "guide": "Panduan"
   }
 }

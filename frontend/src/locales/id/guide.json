@@ -1,0 +1,8 @@
+{
+  "title": "Panduan",
+  "roles": {
+    "FASILITATOR": { "title": "Panduan fasilitator" },
+    "ADMIN": { "title": "Panduan admin" },
+    "SA": { "title": "Panduan superadmin" }
+  }
+}

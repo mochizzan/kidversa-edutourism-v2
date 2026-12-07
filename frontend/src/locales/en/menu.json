@@ -28,6 +28,8 @@
   "pendingApprovals": "{{count}} pending approvals",
   "profile": "Profile",
   "settings": "Settings",
+  "guide": "Guide",
+  "openGuide": "Open guide",
   "logout": "Log out",
   "breadcrumb": {
     "label": "Breadcrumb",
@@ -36,6 +38,7 @@
     "gallery": "Gallery",
     "childGallery": "Child gallery",
     "capture": "Camera",
-    "assessment": "Assessment"
+    "assessment": "Assessment",
+    "guide": "Guide"
   }
 }

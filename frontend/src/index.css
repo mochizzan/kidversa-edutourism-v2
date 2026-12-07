@@ -807,6 +807,17 @@ body {
   font-weight: 600;
 }
 
+.kv-settings__row--guide {
+  margin-top: var(--kv-space-3);
+  padding-top: var(--kv-space-3);
+  border-top: 1px solid var(--kv-border);
+}
+
+.kv-settings__guide {
+  padding-inline: 0;
+  height: auto;
+}
+
 .kv-settings__lang {
   width: 220px;
 }

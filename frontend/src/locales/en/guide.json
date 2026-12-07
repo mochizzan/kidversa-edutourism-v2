@@ -1,0 +1,8 @@
+{
+  "title": "Guide",
+  "roles": {
+    "FASILITATOR": { "title": "Facilitator guide" },
+    "ADMIN": { "title": "Admin guide" },
+    "SA": { "title": "Super admin guide" }
+  }
+}

@@ -6,9 +6,12 @@
  * names are endonyms — identical in every UI locale — so they live here as
  * constants rather than locale keys.
  */
-import { Modal, Select } from 'antd'
+import { Button, Modal, Select } from 'antd'
 import { ID, US } from 'country-flag-icons/react/3x2'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { useAuth } from '../lib/auth'
+import { guidePathForRole } from '../pages/guide/shared'
 
 const LANG_OPTIONS = [
   { value: 'id', label: 'Bahasa Indonesia', Flag: ID },
@@ -22,7 +25,14 @@ export interface SettingsModalProps {
 
 export default function SettingsModal({ open, onClose }: SettingsModalProps) {
   const { t, i18n } = useTranslation()
+  const { user } = useAuth()
+  const navigate = useNavigate()
   const current = i18n.language.startsWith('en') ? 'en' : 'id'
+
+  function openGuide() {
+    onClose()
+    navigate(guidePathForRole(user?.role))
+  }
 
   return (
     <Modal
@@ -50,6 +60,12 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
           }))}
           onChange={(code) => void i18n.changeLanguage(code)}
         />
+      </div>
+      <div className="kv-settings__row kv-settings__row--guide">
+        <span className="kv-settings__label">{t('menu:guide')}</span>
+        <Button className="kv-settings__guide" type="link" onClick={openGuide}>
+          {t('menu:openGuide')}
+        </Button>
       </div>
     </Modal>
   )

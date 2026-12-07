@@ -26,6 +26,7 @@ import { consentRoutes } from './pages/consent/routes'
 import { dashboardRoutes } from './pages/dashboard/routes'
 import { framesRoutes } from './pages/frames/routes'
 import { galleryRoutes } from './pages/gallery/routes'
+import { guideRoutes } from './pages/guide/routes'
 import { missionsRoutes } from './pages/missions/routes'
 import { profileRoutes } from './pages/profile/routes'
 import { programsRoutes } from './pages/programs/routes'
@@ -114,6 +115,7 @@ const ROUTE_GROUPS: RouteObject[] = [
       ...childrenRoutes,
       ...sessionRoutes,
       ...galleryRoutes,
+      ...guideRoutes,
       ...reportsRoutes,
       ...assessmentRoutes,
       ...consentRoutes,
