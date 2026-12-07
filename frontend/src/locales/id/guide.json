@@ -138,7 +138,7 @@
           "Perbaiki kelompok di detail sesi, lalu buka lagi."
         ],
         "tip": "Setelah dibuka, daftar peserta terkunci. Nama kelompok dan fasilitator masih dapat diubah.",
-        "shotCaption": "Status sesi Dibuka dengan tombol Tutup sesi pada halaman detail."
+        "shotCaption": "Daftar Sesi dengan status Dibuka dan tombol Tutup pada baris sesi."
       },
       "monitor": {
         "title": "Pantau penilaian dan persetujuan",
@@ -171,7 +171,7 @@
           "Foto, narasi, misi, dan tautan rapor tetap dapat dikelola."
         ],
         "tip": "Sesi dapat dibuka kembali apabila diperlukan.",
-        "shotCaption": "Dialog konfirmasi Tutup sesi ini?."
+        "shotCaption": "Tombol Tutup sesi di halaman detail sesi."
       },
       "users": {
         "title": "Kelola akun fasilitator",

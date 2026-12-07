@@ -138,7 +138,7 @@
           "Fix the groups on the detail page, then open the session again."
         ],
         "tip": "Once opened, the participant list is locked. Group names and facilitators can still change.",
-        "shotCaption": "An Opened session with the Close session button on the detail page."
+        "shotCaption": "Sessions list with an Opened session and the Close action on its row."
       },
       "monitor": {
         "title": "Monitor ratings and consent",
@@ -171,7 +171,7 @@
           "Photos, narratives, missions and report links stay editable."
         ],
         "tip": "The session can be opened again if needed.",
-        "shotCaption": "The Close this session? confirmation dialog."
+        "shotCaption": "The Close session button on the session detail page."
       },
       "users": {
         "title": "Manage facilitator accounts",
