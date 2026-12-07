@@ -5,6 +5,6 @@
 -- (bcrypt of "@Kidversafun"). The NOT EXISTS guard keeps the rule that an
 -- email held by a non-SA row is never promoted or overwritten.
 INSERT INTO users (school_id, name, email, password_hash, role, decision, is_active)
-SELECT NULL, 'Super Admin', 'sa@example.com', '$2a$10$OhLt52Zg2DTMh8N7SRIX8eFeRrCbmhG7jTn8ZvgGnZmrNmHY/JtPq', 'SA', 'APPROVED', TRUE
+SELECT NULL, 'Super Admin', 'kidversafun@gmail.com', '$2a$10$OhLt52Zg2DTMh8N7SRIX8eFeRrCbmhG7jTn8ZvgGnZmrNmHY/JtPq', 'SA', 'APPROVED', TRUE
 FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'sa@example.com');
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'kidversafun@gmail.com');
