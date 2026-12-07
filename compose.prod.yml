@@ -9,8 +9,8 @@
 #
 # Requires a production .env next to this file (same keys as .env.example).
 # Set CORS_ALLOWED_ORIGINS and PUBLIC_WEB_BASE_URL to the public HTTPS origin.
-# Terminate TLS at a reverse proxy in front of :8002; keep :8003 reachable
-# because the SPA opens the OpenWA dashboard there for QR pairing.
+# Terminate TLS at a reverse proxy in front of :8002; the same proxy serves the
+# OpenWA dashboard on :8003 (container wa stays loopback on :8004).
 #
 # Images use :latest. For an immutable deploy, replace :latest with a digest.
 
@@ -70,7 +70,7 @@ services:
     image: ghcr.io/mochizzan/kidversa-edutourism-v2-web:latest
     pull_policy: always
     ports:
-      - "8002:80"
+      - "127.0.0.1:8002:80"
     depends_on:
       api:
         condition: service_healthy
@@ -88,7 +88,7 @@ services:
     pull_policy: always
     env_file: [.env]
     ports:
-      - "8003:2785"
+      - "127.0.0.1:8004:2785"
     environment:
       NODE_OPTIONS: --require=/opt/wa-ua.cjs
       WWEBJS_AUTH_TIMEOUT_MS: "120000"
