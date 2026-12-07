@@ -1,8 +1,275 @@
 {
   "title": "Guide",
+  "ui": {
+    "step": "Step {{current}} of {{total}}",
+    "screenshot": "Screen view",
+    "remember": "Keep in mind",
+    "openPage": "Open this page",
+    "roleLabel": "Guide for {{role}}",
+    "chapters": "Guide flow",
+    "stepNav": "Step navigation",
+    "previous": "Previous",
+    "next": "Next"
+  },
   "roles": {
     "FASILITATOR": { "title": "Facilitator guide" },
     "ADMIN": { "title": "Admin guide" },
     "SA": { "title": "Super admin guide" }
+  },
+  "facilitator": {
+    "title": "Facilitator guide",
+    "description": "Rate the children in your groups, complete their photo galleries, then leave session closing to an admin.",
+    "sections": {
+      "start": { "title": "Finding your assignment" },
+      "evaluate": { "title": "Rating participants" },
+      "after": { "title": "Closing the session" }
+    },
+    "steps": {
+      "login": {
+        "title": "Sign in to your account",
+        "bullets": [
+          "Open the sign-in page and fill in Email and Password.",
+          "Enable Remember me only on a personal device.",
+          "Select Sign in. You will land on the Sessions list."
+        ],
+        "tip": "An account must be approved by an admin and active before it can sign in.",
+        "shotCaption": "Sign-in page with the email and password fields."
+      },
+      "findSession": {
+        "title": "Find your assigned session",
+        "bullets": [
+          "On All Sessions, filter Session status to Opened.",
+          "Look for a row with the My assignment badge.",
+          "Select the session name to open its detail page."
+        ],
+        "tip": "You only see sessions that have a group where you are the facilitator.",
+        "shotCaption": "Session list with the My assignment badge and the Opened status filter."
+      },
+      "openGroup": {
+        "title": "Open your group and its participants",
+        "bullets": [
+          "On the session detail page, find the group card showing your name as facilitator.",
+          "Check the member count and consent status on that card.",
+          "Select Rate on the child you want to assess."
+        ],
+        "tip": "Other group cards only show the group name and member count.",
+        "shotCaption": "Session detail with group cards and a Rate link on each child."
+      },
+      "rate": {
+        "title": "Give each activity a star rating",
+        "bullets": [
+          "If the session has several topics, choose the topic tab first.",
+          "On every activity card, select one star from 1 to 4: BB, MB, BSH, or BSB.",
+          "Stars save automatically. Repeat until every activity has a star.",
+          "Watch the Rating x/y progress at the top of the page."
+        ],
+        "tip": "Stars can only be set while the session is Opened and for children in your own group.",
+        "shotCaption": "Assessment page with activity cards and star choices."
+      },
+      "note": {
+        "title": "Write a note and save it",
+        "bullets": [
+          "On the same activity card, fill in the Note for this activity field, up to 2000 characters.",
+          "Select Save on that card.",
+          "Wait for the Saved status before moving to another card or topic."
+        ],
+        "tip": "Notes are not saved automatically. An unsaved changes warning appears if you skip Save.",
+        "shotCaption": "Assessment card with a note filled in and the Saved status."
+      },
+      "gallery": {
+        "title": "Complete the child photo gallery",
+        "bullets": [
+          "From the assessment page select View, or open the gallery from the child card on the session detail page.",
+          "Make sure the parent consent status is Approved so the gallery is unlocked.",
+          "Select Take photo or Upload photo. Up to 10 photos are allowed per child per topic."
+        ],
+        "tip": "The gallery stays locked until a parent approves the consent request.",
+        "shotCaption": "Unlocked child gallery with Take photo and Upload photo buttons."
+      },
+      "closing": {
+        "title": "An admin closes the session",
+        "bullets": [
+          "Once ratings are done, an Admin or Super admin selects Close session.",
+          "The session status changes to Finished.",
+          "Stars and notes become read-only, while narratives, missions, photos and reports stay editable."
+        ],
+        "tip": "Facilitators do not close sessions themselves. Closing is done by an Admin or Super admin.",
+        "shotCaption": "The Close session button on the session detail page, available to admins."
+      }
+    }
+  },
+  "admin": {
+    "title": "Admin guide",
+    "description": "Create and run sessions, monitor ratings, send reports, then close the session when it is done.",
+    "sections": {
+      "setup": { "title": "Setting up a session" },
+      "run": { "title": "Running the session" },
+      "finish": { "title": "Finishing the session" }
+    },
+    "steps": {
+      "create": {
+        "title": "Create a new session",
+        "bullets": [
+          "Open Sessions, then All Sessions, and select Create session.",
+          "Program step: choose a program that is ready to use.",
+          "Detail step: fill in Session name, Date, Start, End and Location.",
+          "Select Next to move to the Groups step."
+        ],
+        "tip": "A program without topics and activities cannot be selected.",
+        "shotCaption": "The Detail form in the session creation wizard."
+      },
+      "groups": {
+        "title": "Set up groups and participants",
+        "bullets": [
+          "On the Groups step, fill in Group name, choose a Facilitator, then select Children.",
+          "One child can belong to only one group in a session.",
+          "Add more groups if needed, then select Create session.",
+          "On a Draft session detail page you can also use Add group and Add member."
+        ],
+        "tip": "Before opening, every group needs an active facilitator and at least one child.",
+        "shotCaption": "Session detail with a group card, its facilitator and member list."
+      },
+      "open": {
+        "title": "Open the session",
+        "bullets": [
+          "On the Sessions list select Open on the row, or select Open session on the detail page.",
+          "Confirm the Open this session? dialog.",
+          "If requirements are unmet, the dialog lists the groups that need fixing.",
+          "Fix the groups on the detail page, then open the session again."
+        ],
+        "tip": "Once opened, the participant list is locked. Group names and facilitators can still change.",
+        "shotCaption": "An Opened session with the Close session button on the detail page."
+      },
+      "monitor": {
+        "title": "Monitor ratings and consent",
+        "bullets": [
+          "On the session detail page, review member counts, consent status, and the Rate and Gallery links per child.",
+          "Open Consent to send WhatsApp reminders to parents.",
+          "Tick the rows still pending, then select Send selected.",
+          "Open Reports to see rating progress per topic."
+        ],
+        "tip": "A child gallery only unlocks after the parent consent status is Approved.",
+        "shotCaption": "Consent list with the status filter and Send selected button."
+      },
+      "reports": {
+        "title": "Prepare and send reports",
+        "bullets": [
+          "Open Reports, choose a session, then Open topic and Open report on a child.",
+          "Select Generate narrative, pick up to four missions, then create a public link.",
+          "Back on the participant list, tick the reports ready to send.",
+          "On the Actions menu choose Send. Up to 10 sends are processed per request."
+        ],
+        "tip": "A report cannot be sent while any activity is still unrated.",
+        "shotCaption": "Report participant list with checkboxes and the Actions menu."
+      },
+      "close": {
+        "title": "Close and finalise the session",
+        "bullets": [
+          "Select Close session on the detail page, or Close on the session list row.",
+          "Confirm the Close this session? dialog.",
+          "The status changes to Finished and ratings become read-only.",
+          "Photos, narratives, missions and report links stay editable."
+        ],
+        "tip": "The session can be opened again if needed.",
+        "shotCaption": "The Close this session? confirmation dialog."
+      },
+      "users": {
+        "title": "Manage facilitator accounts",
+        "bullets": [
+          "Open Users, then select New user.",
+          "Fill in Name, Email, WhatsApp number and Password, and choose the Facilitator role.",
+          "Approve pending registrations with Approve.",
+          "Use Other actions to reset a password or sign in as a user."
+        ],
+        "tip": "Admins only manage facilitators in their own school.",
+        "shotCaption": "Users page with the New user button and account list."
+      }
+    }
+  },
+  "superAdmin": {
+    "title": "Super admin guide",
+    "description": "Set up schools and users, connect WhatsApp, run sessions, then close them once reports are ready.",
+    "sections": {
+      "foundation": { "title": "Setting up schools and users" },
+      "connect": { "title": "Connecting WhatsApp" },
+      "run": { "title": "Running sessions and reports" },
+      "finish": { "title": "Closing the session" }
+    },
+    "steps": {
+      "schools": {
+        "title": "Manage schools",
+        "bullets": [
+          "Open Schools from the Data section of the side menu.",
+          "Select New school, fill in School name, Country, City and Status, then Save.",
+          "Use Activate or Deactivate to change sign-in access.",
+          "Permanent deletion asks you to type the school name to confirm."
+        ],
+        "tip": "Deactivating a school prevents all of its members from signing in.",
+        "shotCaption": "School list with the New school button and active status."
+      },
+      "switch": {
+        "title": "Switch the active school",
+        "bullets": [
+          "At the bottom of the side menu, open the Switch school picker.",
+          "Choose one of the active schools.",
+          "The page reloads with data from that school."
+        ],
+        "tip": "Only super admins see the school picker in the side menu.",
+        "shotCaption": "The Switch school picker at the bottom of the side menu."
+      },
+      "users": {
+        "title": "Approve admins and create accounts",
+        "bullets": [
+          "Open Users. The menu badge shows how many approvals are pending.",
+          "On a pending row select Approve or Reject.",
+          "Select New user, choose Admin or Facilitator as the role, then pick the School.",
+          "Use Sign in as to see the interface from another user's perspective."
+        ],
+        "tip": "You cannot delete another super admin or sign in as one.",
+        "shotCaption": "Users page with the role filter and school column."
+      },
+      "wa": {
+        "title": "Connect WhatsApp",
+        "bullets": [
+          "On the Dashboard select WhatsApp status, then choose Open OpenWA or Connect directly.",
+          "For direct connection, scan the QR code from WhatsApp under Linked devices, then Link device.",
+          "Once the status is Connected, the number is stored for message delivery."
+        ],
+        "tip": "Only super admins can connect a number. Use Disconnect to unlink it.",
+        "shotCaption": "Connect WhatsApp dialog with Open OpenWA and Connect directly."
+      },
+      "session": {
+        "title": "Run a session end to end",
+        "bullets": [
+          "Open Sessions, select Create session, choose a program, fill in details and set up groups.",
+          "Select Open session once every group has children and an active facilitator.",
+          "Monitor ratings, consent and the gallery from the session detail page."
+        ],
+        "tip": "The flow matches the admin flow. See the admin guide for extra detail.",
+        "shotCaption": "An opened session detail page with group cards and Rate links."
+      },
+      "reports": {
+        "title": "Send reports to parents",
+        "bullets": [
+          "Open Reports, choose a session, then a topic and its participants.",
+          "Make sure every activity is rated before creating narratives, missions and public links.",
+          "Tick participants, then choose Send on the Actions menu.",
+          "Delivery results appear in the Batch send panel."
+        ],
+        "tip": "Up to 10 sends are processed per request. Failed sends can be followed up by copying the link.",
+        "shotCaption": "Batch send panel on the report participant list."
+      },
+      "close": {
+        "title": "Close the session",
+        "bullets": [
+          "Select Close session on the detail page, or Close on the session list.",
+          "Confirm the Close this session? dialog.",
+          "The status changes to Finished and ratings become read-only.",
+          "The session can be opened again if needed."
+        ],
+        "tip": "Only an Admin or Super admin closes sessions, never a facilitator.",
+        "shotCaption": "Session closing confirmation dialog."
+      }
+    }
   }
 }

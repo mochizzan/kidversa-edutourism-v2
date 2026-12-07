@@ -1,6 +1,6 @@
 /**
  * Locale key parity (finding 005a): the `id` and `en` trees must expose
- * the IDENTICAL nested key set across all 7 namespaces — a translation
+ * the IDENTICAL nested key set across all 8 namespaces — a translation
  * added/removed on one side fails here before it reaches a runtime
  * `t('ns:key')` miss. Values are deliberately NEVER compared: the two
  * languages translate differently.
@@ -22,6 +22,7 @@ const NAMESPACES = [
   'report',
   'session',
   'assessment',
+  'guide',
 ] as const
 
 function localeTree(lang: string, ns: string): ResourceKey {

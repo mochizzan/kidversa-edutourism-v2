@@ -1,8 +1,275 @@
 {
   "title": "Panduan",
+  "ui": {
+    "step": "Langkah {{current}} dari {{total}}",
+    "screenshot": "Tampilan layar",
+    "remember": "Yang perlu diingat",
+    "openPage": "Buka halaman ini",
+    "roleLabel": "Panduan untuk {{role}}",
+    "chapters": "Alur panduan",
+    "stepNav": "Navigasi langkah",
+    "previous": "Sebelumnya",
+    "next": "Berikutnya"
+  },
   "roles": {
     "FASILITATOR": { "title": "Panduan fasilitator" },
     "ADMIN": { "title": "Panduan admin" },
     "SA": { "title": "Panduan superadmin" }
+  },
+  "facilitator": {
+    "title": "Panduan fasilitator",
+    "description": "Nilai peserta di kelompok Anda, lengkapi galeri foto, lalu serahkan penutupan sesi kepada admin.",
+    "sections": {
+      "start": { "title": "Menemukan tugas Anda" },
+      "evaluate": { "title": "Menilai peserta" },
+      "after": { "title": "Menutup sesi" }
+    },
+    "steps": {
+      "login": {
+        "title": "Masuk ke akun Anda",
+        "bullets": [
+          "Buka halaman masuk dan isi Email serta Kata sandi.",
+          "Aktifkan Ingat saya hanya pada perangkat pribadi.",
+          "Klik Masuk. Anda akan diarahkan ke daftar Sesi."
+        ],
+        "tip": "Akun harus disetujui admin dan berstatus aktif sebelum dapat masuk.",
+        "shotCaption": "Halaman masuk dengan kolom email dan kata sandi."
+      },
+      "findSession": {
+        "title": "Temukan sesi tugas Anda",
+        "bullets": [
+          "Di Semua Sesi, saring Status sesi menjadi Dibuka.",
+          "Cari baris dengan lencana Tugas Saya.",
+          "Klik nama sesi untuk membuka detailnya."
+        ],
+        "tip": "Anda hanya melihat sesi yang memiliki kelompok dengan Anda sebagai fasilitator.",
+        "shotCaption": "Daftar sesi dengan lencana Tugas Saya dan filter status Dibuka."
+      },
+      "openGroup": {
+        "title": "Buka kelompok dan peserta",
+        "bullets": [
+          "Pada detail sesi, cari kartu kelompok yang menampilkan nama Anda sebagai fasilitator.",
+          "Periksa jumlah anggota dan status persetujuan di kartu tersebut.",
+          "Klik Nilai pada anak yang ingin Anda nilai."
+        ],
+        "tip": "Kartu kelompok lain hanya menampilkan nama dan jumlah anggota.",
+        "shotCaption": "Detail sesi dengan kartu kelompok dan tautan Nilai pada setiap anak."
+      },
+      "rate": {
+        "title": "Beri bintang untuk setiap kegiatan",
+        "bullets": [
+          "Jika sesi memiliki beberapa topik, pilih tab topik terlebih dahulu.",
+          "Pada setiap kartu kegiatan, klik salah satu bintang 1 sampai 4: BB, MB, BSH, atau BSB.",
+          "Bintang tersimpan otomatis. Ulangi sampai seluruh kegiatan berbintang.",
+          "Pantau progres Penilaian x/y di bagian atas halaman."
+        ],
+        "tip": "Bintang hanya dapat diisi saat sesi berstatus Dibuka dan untuk anak di kelompok Anda.",
+        "shotCaption": "Halaman penilaian dengan kartu kegiatan dan pilihan bintang."
+      },
+      "note": {
+        "title": "Tulis catatan dan simpan",
+        "bullets": [
+          "Pada kartu kegiatan yang sama, isi kolom Catatan untuk kegiatan ini, maksimal 2000 karakter.",
+          "Klik Simpan di kartu tersebut.",
+          "Tunggu status Tersimpan sebelum berpindah ke kartu atau topik lain."
+        ],
+        "tip": "Catatan tidak tersimpan otomatis. Jika belum diklik Simpan, peringatan perubahan belum tersimpan akan muncul.",
+        "shotCaption": "Kartu penilaian dengan catatan terisi dan status Tersimpan."
+      },
+      "gallery": {
+        "title": "Lengkapi galeri foto anak",
+        "bullets": [
+          "Dari halaman penilaian klik Lihat, atau buka galeri dari kartu anak di detail sesi.",
+          "Pastikan status persetujuan orang tua Disetujui agar galeri terbuka.",
+          "Klik Ambil foto atau Unggah foto. Maksimal 10 foto per anak per topik."
+        ],
+        "tip": "Galeri terkunci sampai orang tua menyetujui permintaan persetujuan.",
+        "shotCaption": "Galeri anak yang terbuka dengan tombol Ambil foto dan Unggah foto."
+      },
+      "closing": {
+        "title": "Admin menutup sesi",
+        "bullets": [
+          "Setelah penilaian selesai, Admin atau Superadmin mengklik Tutup sesi.",
+          "Status sesi berubah menjadi Selesai.",
+          "Bintang dan catatan menjadi hanya-baca, tetapi narasi, misi, foto, dan rapor tetap dapat diubah."
+        ],
+        "tip": "Fasilitator tidak menutup sesi sendiri. Penutupan dilakukan oleh Admin atau Superadmin.",
+        "shotCaption": "Tombol Tutup sesi pada detail sesi, tersedia untuk Admin dan Superadmin."
+      }
+    }
+  },
+  "admin": {
+    "title": "Panduan admin",
+    "description": "Buat dan jalankan sesi, pantau penilaian, kirim rapor, lalu tutup sesi ketika selesai.",
+    "sections": {
+      "setup": { "title": "Menyiapkan sesi" },
+      "run": { "title": "Menjalankan sesi" },
+      "finish": { "title": "Menyelesaikan sesi" }
+    },
+    "steps": {
+      "create": {
+        "title": "Buat sesi baru",
+        "bullets": [
+          "Buka Sesi, lalu Semua Sesi, dan klik Buat sesi.",
+          "Langkah Program: pilih program yang siap dipakai.",
+          "Langkah Detail: isi Nama sesi, Tanggal, Mulai, Selesai, dan Lokasi.",
+          "Klik Lanjut untuk melangkah ke Kelompok."
+        ],
+        "tip": "Program yang belum memiliki topik dan kegiatan tidak dapat dipilih.",
+        "shotCaption": "Formulir Detail pada wizard pembuatan sesi."
+      },
+      "groups": {
+        "title": "Susun kelompok dan peserta",
+        "bullets": [
+          "Pada langkah Kelompok, isi Nama kelompok, pilih Fasilitator, lalu pilih Anak.",
+          "Satu anak hanya dapat masuk satu kelompok di sesi ini.",
+          "Tambahkan kelompok lain bila perlu, lalu klik Buat sesi.",
+          "Di detail sesi yang masih Draf, Anda juga bisa memakai Tambah kelompok dan Tambah anggota."
+        ],
+        "tip": "Sebelum dibuka, setiap kelompok wajib memiliki fasilitator aktif dan minimal satu anak.",
+        "shotCaption": "Detail sesi dengan kartu kelompok, fasilitator, dan daftar anggota."
+      },
+      "open": {
+        "title": "Buka sesi",
+        "bullets": [
+          "Di daftar Sesi klik Buka pada baris sesi, atau klik Buka sesi di halaman detail.",
+          "Konfirmasi dialog Buka sesi ini?",
+          "Jika syarat belum terpenuhi, dialog akan mencantumkan kelompok yang perlu diperbaiki.",
+          "Perbaiki kelompok di detail sesi, lalu buka lagi."
+        ],
+        "tip": "Setelah dibuka, daftar peserta terkunci. Nama kelompok dan fasilitator masih dapat diubah.",
+        "shotCaption": "Status sesi Dibuka dengan tombol Tutup sesi pada halaman detail."
+      },
+      "monitor": {
+        "title": "Pantau penilaian dan persetujuan",
+        "bullets": [
+          "Di detail sesi, lihat jumlah anggota, status persetujuan, serta tautan Nilai dan Galeri per anak.",
+          "Buka Persetujuan untuk mengirim pengingat WhatsApp kepada orang tua.",
+          "Centang baris yang masih menunggu, lalu klik Kirim yang dipilih.",
+          "Buka Rapor untuk melihat progres penilaian per topik."
+        ],
+        "tip": "Galeri anak hanya terbuka setelah status persetujuan orang tua Disetujui.",
+        "shotCaption": "Daftar persetujuan dengan filter status dan tombol Kirim yang dipilih."
+      },
+      "reports": {
+        "title": "Siapkan dan kirim rapor",
+        "bullets": [
+          "Buka Rapor, pilih sesi, lalu Buka topik dan Buka rapor pada anak.",
+          "Klik Buat narasi, pilih misi maksimal empat, lalu buat tautan publik.",
+          "Kembali ke daftar peserta, centang baris rapor yang siap dikirim.",
+          "Pada menu Aksi pilih Kirim. Maksimal 10 pengiriman per permintaan."
+        ],
+        "tip": "Rapor belum dapat dikirim jika masih ada kegiatan yang belum dinilai.",
+        "shotCaption": "Daftar peserta rapor dengan kotak pilih dan menu Aksi."
+      },
+      "close": {
+        "title": "Tutup dan finalisasi sesi",
+        "bullets": [
+          "Klik Tutup sesi di halaman detail, atau Tutup pada baris daftar sesi.",
+          "Konfirmasi dialog Tutup sesi ini?.",
+          "Status berubah menjadi Selesai dan penilaian menjadi hanya-baca.",
+          "Foto, narasi, misi, dan tautan rapor tetap dapat dikelola."
+        ],
+        "tip": "Sesi dapat dibuka kembali apabila diperlukan.",
+        "shotCaption": "Dialog konfirmasi Tutup sesi ini?."
+      },
+      "users": {
+        "title": "Kelola akun fasilitator",
+        "bullets": [
+          "Buka Pengguna, lalu klik Pengguna baru.",
+          "Isi Nama, Email, Nomor WhatsApp, Kata sandi, dan pilih Peran Fasilitator.",
+          "Setujui pendaftaran yang menunggu dengan tombol Setujui.",
+          "Gunakan Tindakan lain untuk mengatur ulang kata sandi atau masuk sebagai pengguna."
+        ],
+        "tip": "Admin hanya mengelola fasilitator di sekolahnya sendiri.",
+        "shotCaption": "Halaman Pengguna dengan tombol Pengguna baru dan daftar akun."
+      }
+    }
+  },
+  "superAdmin": {
+    "title": "Panduan superadmin",
+    "description": "Siapkan sekolah dan pengguna, hubungkan WhatsApp, jalankan sesi, lalu tutup sesi setelah rapor selesai.",
+    "sections": {
+      "foundation": { "title": "Menyiapkan sekolah dan pengguna" },
+      "connect": { "title": "Menghubungkan WhatsApp" },
+      "run": { "title": "Menjalankan sesi dan rapor" },
+      "finish": { "title": "Menutup sesi" }
+    },
+    "steps": {
+      "schools": {
+        "title": "Kelola sekolah",
+        "bullets": [
+          "Buka Sekolah dari bagian Data pada menu samping.",
+          "Klik Sekolah baru, isi Nama sekolah, Negara, Kota, dan Status, lalu Simpan.",
+          "Gunakan Aktifkan atau Nonaktifkan untuk mengubah akses masuk.",
+          "Penghapusan permanen meminta konfirmasi dengan mengetik nama sekolah."
+        ],
+        "tip": "Sekolah yang dinonaktifkan membuat seluruh anggotanya tidak dapat masuk.",
+        "shotCaption": "Daftar sekolah dengan tombol Sekolah baru dan status aktif."
+      },
+      "switch": {
+        "title": "Ganti sekolah aktif",
+        "bullets": [
+          "Di bagian bawah menu samping, buka pemilih Ganti sekolah.",
+          "Pilih salah satu sekolah aktif.",
+          "Halaman dimuat ulang dengan data dari sekolah tersebut."
+        ],
+        "tip": "Hanya Superadmin yang melihat pemilih sekolah di menu samping.",
+        "shotCaption": "Pemilih Ganti sekolah di bagian bawah menu samping."
+      },
+      "users": {
+        "title": "Setujui admin dan buat akun",
+        "bullets": [
+          "Buka Pengguna. Lencana pada menu menampilkan jumlah persetujuan yang menunggu.",
+          "Pada baris yang menunggu, klik Setujui atau Tolak.",
+          "Klik Pengguna baru, pilih Peran Admin atau Fasilitator, lalu tentukan Sekolah.",
+          "Gunakan Masuk sebagai untuk melihat tampilan pengguna lain."
+        ],
+        "tip": "Anda tidak dapat menghapus atau masuk sebagai sesama Superadmin.",
+        "shotCaption": "Halaman Pengguna dengan filter peran dan kolom sekolah."
+      },
+      "wa": {
+        "title": "Hubungkan WhatsApp",
+        "bullets": [
+          "Di Dasbor, klik Status WhatsApp, lalu pilih Buka OpenWA atau Hubungkan Langsung.",
+          "Untuk cara langsung, pindai kode QR dari WhatsApp di Perangkat tertaut, lalu Tautkan perangkat.",
+          "Setelah status Terhubung, nomor tersimpan untuk pengiriman pesan."
+        ],
+        "tip": "Hanya Superadmin yang dapat menghubungkan nomor. Putuskan lewat tombol Putuskan.",
+        "shotCaption": "Dialog Hubungkan WhatsApp dengan pilihan Buka OpenWA dan Hubungkan Langsung."
+      },
+      "session": {
+        "title": "Jalankan sesi dari awal",
+        "bullets": [
+          "Buka Sesi, klik Buat sesi, pilih program, isi detail, lalu susun kelompok.",
+          "Klik Buka sesi setelah setiap kelompok memiliki anak dan fasilitator aktif.",
+          "Pantau penilaian, persetujuan, dan galeri dari halaman detail sesi."
+        ],
+        "tip": "Alurnya sama seperti admin. Buka panduan admin bila memerlukan rincian tambahan.",
+        "shotCaption": "Detail sesi yang dibuka dengan kartu kelompok dan tautan Nilai."
+      },
+      "reports": {
+        "title": "Kirim rapor kepada orang tua",
+        "bullets": [
+          "Buka Rapor, pilih sesi, lalu topik dan peserta.",
+          "Pastikan seluruh kegiatan sudah dinilai sebelum membuat narasi, misi, dan tautan publik.",
+          "Centang peserta, lalu pada menu Aksi pilih Kirim.",
+          "Hasil pengiriman ditampilkan di panel Kirim massal."
+        ],
+        "tip": "Maksimal 10 pengiriman per permintaan. Kegagalan dapat ditindaklanjuti dengan menyalin tautan.",
+        "shotCaption": "Panel Kirim massal pada daftar peserta rapor."
+      },
+      "close": {
+        "title": "Tutup sesi",
+        "bullets": [
+          "Pada detail sesi klik Tutup sesi, atau klik Tutup pada daftar sesi.",
+          "Konfirmasi dialog Tutup sesi ini?.",
+          "Status berubah menjadi Selesai dan penilaian menjadi hanya-baca.",
+          "Sesi dapat dibuka kembali apabila diperlukan."
+        ],
+        "tip": "Penutupan sesi hanya dilakukan oleh Admin atau Superadmin, bukan fasilitator.",
+        "shotCaption": "Dialog konfirmasi penutupan sesi."
+      }
+    }
   }
 }
