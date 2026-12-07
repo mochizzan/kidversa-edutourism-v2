@@ -6,7 +6,7 @@ import GuidePage, { GuideIndexRedirect } from './GuidePage'
 function rolePage(role: Role, roles: readonly Role[]) {
   return (
     <RequireRole roles={roles}>
-      <GuidePage role={role} />
+      <GuidePage key={role} role={role} />
     </RequireRole>
   )
 }
