@@ -31,7 +31,8 @@ import {
 } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { api, errorCode, type ListParams } from '../../lib/api'
+import { ApiError, api, errorCode, type ListParams } from '../../lib/api'
+import { planSequence, type OrderChange } from '../../lib/reorder'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import DataTable from '../../components/DataTable'
 import EmptyState from '../../components/EmptyState'
@@ -124,11 +125,37 @@ function ActivityForm({
   }, [open, record, programFilter, form])
 
   const onFinish = async (values: ActivityFormValues) => {
-    setSaving(true)
     setSubmitError(null)
+    setSaving(true) // also covers the pre-flight scope read (no double submit)
+    const name = (values.name ?? '').trim()
+    const indicator = (values.indicator ?? '').trim()
+    // A typed Urutan means "move to this position". Plan the sibling writes
+    // BEFORE mutating so an out-of-range target writes nothing at all.
+    let changes: OrderChange[] = []
+    if (values.sort_order != null && (!record || values.sort_order !== record.sort_order)) {
+      try {
+        const scope = await api.list<Activity>('/api/activities', {
+          per_page: 1000, // one page covers the whole topic scope
+          sort: 'sort_order',
+          dir: 'asc',
+          topic_id: record?.topic_id ?? values.topic_id,
+        })
+        if (scope.meta.total > scope.data.length) throw new ApiError('VALIDATION', 'SCOPE_TOO_LARGE')
+        const plan = planSequence(scope.data, record?.id ?? null, values.sort_order)
+        if (!plan) {
+          form.setFields([{ name: 'sort_order', errors: [t('common:errors.VALIDATION')] }])
+          setSaving(false)
+          return
+        }
+        changes = plan
+      } catch (error) {
+        setSubmitError(errorCode(error))
+        setSaving(false)
+        return
+      }
+    }
+
     try {
-      const name = (values.name ?? '').trim()
-      const indicator = (values.indicator ?? '').trim()
       const sortOrder =
         typeof values.sort_order === 'number' ? { sort_order: values.sort_order } : {}
       if (record) {
@@ -144,6 +171,11 @@ function ActivityForm({
           ...sortOrder,
         })
         feedback.created('activity', name)
+      }
+      // The form's own write placed the moved row; only siblings need a
+      // sort-only PATCH. Sequential so partial failure stops the batch.
+      for (const change of changes) {
+        await api.patch(`/api/activities/${change.id}`, { sort_order: change.sort_order })
       }
       onClose()
       onSaved()

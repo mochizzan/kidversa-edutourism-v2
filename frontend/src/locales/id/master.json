@@ -24,7 +24,7 @@
     "program": "Program",
     "programPlaceholder": "Pilih program",
     "order": "Urutan",
-    "orderAuto": "Kosong = tambah di urutan terakhir.",
+    "orderAuto": "Kosong = tambah di urutan terakhir. Isi nomor untuk memindahkan; item lain ikut bergeser.",
     "description": "Deskripsi",
     "descriptionHint": "Isi topik ini dalam satu kalimat.",
     "descriptionPlaceholder": "Gagasan utama yang dibawa anak dari topik ini."
@@ -44,7 +44,7 @@
     "indicatorHint": "Perilaku yang Anda amati. Kosongkan bila kegiatan ini tidak butuh indikator.",
     "indicatorPlaceholder": "mis. Mengelompokkan daun dengan minimal dua ciri",
     "order": "Urutan",
-    "orderAuto": "Kosong = tambah di urutan terakhir."
+    "orderAuto": "Kosong = tambah di urutan terakhir. Isi nomor untuk memindahkan; item lain ikut bergeser."
   },
   "missions": {
     "title": "Bank misi",

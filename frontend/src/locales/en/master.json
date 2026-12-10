@@ -24,7 +24,7 @@
     "program": "Program",
     "programPlaceholder": "Select a program",
     "order": "Order",
-    "orderAuto": "Blank = append at the end.",
+    "orderAuto": "Blank = append at the end. Enter a number to move the item; other items shift along.",
     "description": "Description",
     "descriptionHint": "What this topic covers, in a sentence.",
     "descriptionPlaceholder": "The idea children take away from this topic."
@@ -44,7 +44,7 @@
     "indicatorHint": "The behaviour you look for. Leave blank if this activity needs no indicator.",
     "indicatorPlaceholder": "e.g. Groups leaves by at least two attributes",
     "order": "Order",
-    "orderAuto": "Blank = append at the end."
+    "orderAuto": "Blank = append at the end. Enter a number to move the item; other items shift along."
   },
   "missions": {
     "title": "Mission bank",

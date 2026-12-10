@@ -12,8 +12,9 @@
 import { describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { http } from 'msw'
 import { server } from '../../test/setup'
-import { fail, sseChannel } from '../../test/handlers'
+import { fail, ok, sseChannel } from '../../test/handlers'
 import { expectToast } from '../../test/toast'
 import StreamGate from '../../components/StreamGate'
 import ActivitiesPage from './ActivitiesPage'
@@ -36,7 +37,25 @@ const TOPIC2 = topicRow(3, 'Angklung', { program_id: 2, program_name: 'Petualang
 const ACT = activityRow(1, 'Kegiatan Baru')
 const ACT2 = activityRow(2, 'Membatik Bersama', { indicator: null })
 
+const FIVE_ACTS = [
+  activityRow(1, 'Kegiatan A'),
+  activityRow(2, 'Kegiatan B'),
+  activityRow(3, 'Kegiatan C'),
+  activityRow(4, 'Kegiatan D'),
+  activityRow(5, 'Kegiatan E'),
+]
+
 type Json = Record<string, unknown>
+
+/** Record every JSON PATCH with the target id, in arrival order. */
+function patchRecorder() {
+  const patches: Array<{ id: string; body: Json }> = []
+  const handler = http.patch('/api/activities/:id', async ({ request, params }) => {
+    patches.push({ id: String(params.id), body: (await request.json()) as Json })
+    return ok({})
+  })
+  return { patches, handler }
+}
 
 /** The table row whose cell contains `name` (row-scoped button queries). */
 function rowOf(name: string): HTMLElement {
@@ -339,14 +358,41 @@ describe('activity create form', () => {
     await user.click(formSelect(dialog, 'Topik'))
     await user.click(await findOption('Batik Nusantara'))
     await user.type(within(dialog).getByLabelText('Nama kegiatan'), 'Kegiatan Urutan')
-    await user.type(within(dialog).getByLabelText('Urutan'), '3')
+    await user.type(within(dialog).getByLabelText('Urutan'), '2')
 
     await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
     await waitFor(() => expect(create.bodies).toHaveLength(1))
     expect('sort_order' in create.bodies[0]).toBe(true)
-    expect(create.bodies[0].sort_order).toBe(3)
+    expect(create.bodies[0].sort_order).toBe(2)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expectToast('Kegiatan “Kegiatan Urutan” dibuat')
+  })
+
+  it('creating into an occupied position shifts the displaced siblings', async () => {
+    const list = pagedList('/api/activities', FIVE_ACTS.slice(0, 4))
+    const create = recordCall<Json>('post', '/api/activities', (request) => request.json())
+    const patches = patchRecorder()
+    server.use(list.handler, ...optionHandlers(), create.handler, patches.handler)
+    const user = userEvent.setup()
+    renderAs(<ActivitiesPage />)
+    await screen.findByText('Kegiatan D')
+
+    const dialog = await openCreateDialog(user)
+    await user.click(formSelect(dialog, 'Program'))
+    await user.click(await findOption('Eksplorasi Kota'))
+    await user.click(formSelect(dialog, 'Topik'))
+    await user.click(await findOption('Batik Nusantara'))
+    await user.type(within(dialog).getByLabelText('Nama kegiatan'), 'Kegiatan Baru')
+    await user.type(within(dialog).getByLabelText('Urutan'), '3')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+    await waitFor(() => expect(create.bodies).toHaveLength(1))
+    expect(create.bodies[0].sort_order).toBe(3)
+    await waitFor(() => expect(patches.patches).toHaveLength(2))
+    expect(patches.patches.map((patch) => patch.id)).toEqual(['3', '4'])
+    expect(patches.patches[0]?.body).toEqual({ sort_order: 4 })
+    expect(patches.patches[1]?.body).toEqual({ sort_order: 5 })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('shows the inline errors.<CODE> alert for a rejected save without closing', async () => {
@@ -409,6 +455,61 @@ describe('activity edit and delete', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(list.seen.length).toBeGreaterThan(initialFetches))
     await expectToast('Kegiatan “Kegiatan Baru 2” disimpan')
+  })
+
+  it('moving the fifth activity to third patches only the displaced siblings', async () => {
+    const list = pagedList('/api/activities', FIVE_ACTS)
+    const patches = patchRecorder()
+    server.use(list.handler, ...optionHandlers(), patches.handler)
+    const user = userEvent.setup()
+    renderAs(<ActivitiesPage />)
+    await screen.findByText('Kegiatan E')
+
+    fireEvent.click(within(rowOf('Kegiatan E')).getByRole('button', { name: /Ubah/ }))
+    const dialog = await screen.findByRole('dialog')
+    const order = within(dialog).getByLabelText('Urutan')
+    await user.clear(order)
+    await user.type(order, '3')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+    await waitFor(() => expect(patches.patches).toHaveLength(3))
+    expect(patches.patches.map((patch) => patch.id)).toEqual(['5', '3', '4'])
+    expect(patches.patches[0]?.body).toEqual({ name: 'Kegiatan E', indicator: 'Menyebutkan 3 motif', sort_order: 3 })
+    expect(patches.patches[1]?.body).toEqual({ sort_order: 4 })
+    expect(patches.patches[2]?.body).toEqual({ sort_order: 5 })
+    expect(
+      list.seen.some(
+        (url) =>
+          url.searchParams.get('per_page') === '1000' &&
+          url.searchParams.get('topic_id') === '2' &&
+          url.searchParams.get('sort') === 'sort_order',
+      ),
+    ).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('rejects an out-of-range Urutan before writing anything', async () => {
+    const list = pagedList('/api/activities', FIVE_ACTS)
+    const patches = patchRecorder()
+    server.use(list.handler, ...optionHandlers(), patches.handler)
+    const user = userEvent.setup()
+    renderAs(<ActivitiesPage />)
+    await screen.findByText('Kegiatan E')
+
+    fireEvent.click(within(rowOf('Kegiatan E')).getByRole('button', { name: /Ubah/ }))
+    const dialog = await screen.findByRole('dialog')
+    const order = within(dialog).getByLabelText('Urutan')
+    await user.clear(order)
+    await user.type(order, '9')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Urutan').closest('.ant-form-item')).toHaveClass(
+        'ant-form-item-has-error',
+      ),
+    )
+    expect(patches.patches).toHaveLength(0)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   it('delete is gated on the typed name and only then DELETEs + refetches', async () => {

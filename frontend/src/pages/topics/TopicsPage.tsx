@@ -47,7 +47,8 @@ import {
   UploadOutlined,
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { api, errorCode, type ListParams } from '../../lib/api'
+import { ApiError, api, errorCode, type ListParams } from '../../lib/api'
+import { planSequence, type OrderChange } from '../../lib/reorder'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import DataTable from '../../components/DataTable'
 import EmptyState from '../../components/EmptyState'
@@ -161,8 +162,34 @@ function TopicForm({
       form.setFields([{ name: 'badge_image', errors: [t('master:badge.imageHint')] }])
       return
     }
-    setSaving(true)
     setSubmitError(null)
+    setSaving(true) // also covers the pre-flight scope read (no double submit)
+    // A typed Urutan means "move to this position", not "write this number".
+    // Plan the sibling writes BEFORE mutating so a bad target writes nothing.
+    let changes: OrderChange[] = []
+    if (values.sort_order != null && (!record || values.sort_order !== record.sort_order)) {
+      try {
+        const scope = await api.list<Topic>('/api/topics', {
+          per_page: 1000, // one page covers the whole program scope
+          sort: 'sort_order',
+          dir: 'asc',
+          program_id: record?.program_id ?? values.program_id,
+        })
+        if (scope.meta.total > scope.data.length) throw new ApiError('VALIDATION', 'SCOPE_TOO_LARGE')
+        const plan = planSequence(scope.data, record?.id ?? null, values.sort_order)
+        if (!plan) {
+          form.setFields([{ name: 'sort_order', errors: [t('common:errors.VALIDATION')] }])
+          setSaving(false)
+          return
+        }
+        changes = plan
+      } catch (error) {
+        setSubmitError(errorCode(error))
+        setSaving(false)
+        return
+      }
+    }
+
     try {
       const body = new FormData()
       body.append('name', name)
@@ -175,6 +202,13 @@ function TopicForm({
         // program_id is create-only; the edit form's Select is disabled.
         body.append('program_id', String(values.program_id))
         await api.post('/api/topics', undefined, { form: body })
+      }
+      // The form's own write placed the moved row; only siblings need a
+      // sort-only PATCH. Sequential so partial failure stops the batch.
+      for (const change of changes) {
+        const sibling = new FormData()
+        sibling.append('sort_order', String(change.sort_order))
+        await api.patch(`/api/topics/${change.id}`, undefined, { form: sibling })
       }
       if (record) feedback.saved('topic', name)
       else feedback.created('topic', name)

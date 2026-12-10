@@ -41,6 +41,24 @@ const INACTIVE = topicRow(2, 'Tanah Nusantara', {
   badge_name: null,
 })
 
+const FIVE_TOPICS = [
+  topicRow(1, 'Topik A'),
+  topicRow(2, 'Topik B'),
+  topicRow(3, 'Topik C'),
+  topicRow(4, 'Topik D'),
+  topicRow(5, 'Topik E'),
+]
+
+/** Record every multipart PATCH with the target id, in arrival order. */
+function patchRecorder() {
+  const patches: Array<{ id: string; body: string }> = []
+  const handler = http.patch('/api/topics/:id', async ({ request, params }) => {
+    patches.push({ id: String(params.id), body: multipartText(await request.text()) })
+    return ok({})
+  })
+  return { patches, handler }
+}
+
 /** Fresh program-options recorder (every TopicsPage mount fetches it). */
 function programs() {
   return pagedList('/api/programs', [
@@ -322,7 +340,7 @@ describe('topic create form', () => {
     await user.click(await findOption('Eksplorasi Kota'))
     await user.type(within(dialog).getByLabelText('Nama topik'), 'Batik Tulis')
     await user.type(within(dialog).getByLabelText('Deskripsi'), 'Batik tulis Pekalongan')
-    await user.type(within(dialog).getByLabelText('Urutan'), '5')
+    await user.type(within(dialog).getByLabelText('Urutan'), '2')
     await user.type(within(dialog).getByLabelText('Nama badge'), 'Badge Baru')
     uploadFiles([imageFile('badge.png', 'image/png')])
     await within(dialog).findByText('badge.png') // accepted file lands in the list
@@ -333,7 +351,7 @@ describe('topic create form', () => {
     expect(body).toContain('name="program_id"\n\n1')
     expect(body).toContain('name="name"\n\nBatik Tulis')
     expect(body).toContain('name="description"\n\nBatik tulis Pekalongan')
-    expect(body).toContain('name="sort_order"\n\n5')
+    expect(body).toContain('name="sort_order"\n\n2')
     expect(body).toContain('name="badge_name"\n\nBadge Baru')
     expect(fieldCount(body, 'badge_image')).toBe(1) // file part attached
     expect(body).toContain('Content-Type: image/png')
@@ -341,6 +359,31 @@ describe('topic create form', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(list.seen.length).toBeGreaterThan(initialFetches))
     await expectToast('Topik “Batik Tulis” dibuat')
+  })
+
+  it('creating into an occupied position shifts the displaced siblings', async () => {
+    const list = pagedList('/api/topics', FIVE_TOPICS.slice(0, 4))
+    const create = recordCall('post', '/api/topics', (request) => request.text())
+    const patches = patchRecorder()
+    server.use(list.handler, programs().handler, create.handler, patches.handler)
+    const user = userEvent.setup()
+    renderAs(<TopicsPage />)
+    await screen.findByText('Topik D')
+
+    const dialog = await openCreateDialog(user)
+    await user.click(programSelect(dialog))
+    await user.click(await findOption('Eksplorasi Kota'))
+    await user.type(within(dialog).getByLabelText('Nama topik'), 'Topik Baru')
+    await user.type(within(dialog).getByLabelText('Urutan'), '3')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+    await waitFor(() => expect(create.bodies).toHaveLength(1))
+    expect(multipartText(create.bodies[0])).toContain('name="sort_order"\n\n3')
+    await waitFor(() => expect(patches.patches).toHaveLength(2))
+    expect(patches.patches.map((patch) => patch.id)).toEqual(['3', '4'])
+    expect(patches.patches[0]?.body).toContain('name="sort_order"\n\n4')
+    expect(patches.patches[1]?.body).toContain('name="sort_order"\n\n5')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('shows the inline errors.<CODE> alert on a rejected save, omitting empty keys', async () => {
@@ -391,6 +434,71 @@ describe('topic edit and delete', () => {
     expect(fieldCount(body, 'program_id')).toBe(0) // PATCH never carries program_id
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expectToast('Topik “Batik Nusantara 2” disimpan')
+  })
+
+  it('moving the fifth topic to third patches only the displaced siblings', async () => {
+    const list = pagedList('/api/topics', FIVE_TOPICS)
+    const patches = patchRecorder()
+    server.use(list.handler, programs().handler, patches.handler)
+    const user = userEvent.setup()
+    renderAs(<TopicsPage />)
+    await screen.findByText('Topik E')
+
+    await user.click(within(rowOf('Topik E')).getByRole('button', { name: /Ubah/ }))
+    const dialog = await screen.findByRole('dialog')
+    const order = within(dialog).getByLabelText('Urutan')
+    await user.clear(order)
+    await user.type(order, '3')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+    await waitFor(() => expect(patches.patches).toHaveLength(3))
+    expect(patches.patches.map((patch) => patch.id)).toEqual(['5', '3', '4'])
+    const [moved, third, fourth] = patches.patches
+    expect(moved?.body).toContain('name="sort_order"\n\n3')
+    expect(third?.body).toContain('name="sort_order"\n\n4')
+    expect(fourth?.body).toContain('name="sort_order"\n\n5')
+    // A sibling write must carry nothing but sort_order: name/description/
+    // badge/is_active stay untouched on the server.
+    for (const sibling of [third, fourth]) {
+      expect(fieldCount(sibling?.body ?? '', 'name')).toBe(0)
+      expect(fieldCount(sibling?.body ?? '', 'badge_name')).toBe(0)
+      expect(fieldCount(sibling?.body ?? '', 'description')).toBe(0)
+      expect(fieldCount(sibling?.body ?? '', 'is_active')).toBe(0)
+    }
+    // The scope was read from the server with one page covering all topics.
+    expect(
+      list.seen.some(
+        (url) =>
+          url.searchParams.get('per_page') === '1000' &&
+          url.searchParams.get('program_id') === '1' &&
+          url.searchParams.get('sort') === 'sort_order',
+      ),
+    ).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('rejects an out-of-range Urutan before writing anything', async () => {
+    const list = pagedList('/api/topics', FIVE_TOPICS)
+    const patches = patchRecorder()
+    server.use(list.handler, programs().handler, patches.handler)
+    const user = userEvent.setup()
+    renderAs(<TopicsPage />)
+    await screen.findByText('Topik E')
+
+    await user.click(within(rowOf('Topik E')).getByRole('button', { name: /Ubah/ }))
+    const dialog = await screen.findByRole('dialog')
+    const order = within(dialog).getByLabelText('Urutan')
+    await user.clear(order)
+    await user.type(order, '9')
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Urutan').closest('.ant-form-item')).toHaveClass(
+        'ant-form-item-has-error',
+      ),
+    )
+    expect(patches.patches).toHaveLength(0) // validation happens before any write
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   it('delete is gated on the typed name and only then DELETEs + refetches', async () => {
