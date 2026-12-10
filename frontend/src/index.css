@@ -1123,10 +1123,131 @@ body {
   color: #ffffff;
 }
 
-/* ---------- star input (antd Rate theming) ---------- */
+/* ---------- 0–3 achievement levels (highlighter marking tabs) ----------
+   Four compact tabs on a paper/marking-guide surface. Each level owns one
+   highlighter colour, but the number + label always carry the value — colour
+   is never the only signal. Backgrounds are print-safe. */
 
-.kv-stars {
+:root {
+  --kv-level-0-bg: #ffe1e0;
+  --kv-level-0-ink: #9b1c1c;
+  --kv-level-0-accent: #c4302b;
+  --kv-level-1-bg: #fff1bf;
+  --kv-level-1-ink: #7a5600;
+  --kv-level-1-accent: #d9a400;
+  --kv-level-2-bg: #ddf2df;
+  --kv-level-2-ink: #1e6b34;
+  --kv-level-2-accent: #2e9e52;
+  --kv-level-3-bg: #ddebff;
+  --kv-level-3-ink: #1a4f9c;
+  --kv-level-3-accent: #2e6fd9;
+}
+
+.kv-levels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--kv-space-2);
+}
+
+.kv-levels__option {
+  position: relative;
   display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid var(--kv-border);
+  border-radius: 4px;
+  background: var(--kv-surface);
+  color: var(--kv-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--kv-hover), border-color var(--kv-hover);
+}
+
+.kv-levels__option[data-level='0'] {
+  --kv-level-bg: var(--kv-level-0-bg);
+  --kv-level-ink: var(--kv-level-0-ink);
+  --kv-level-accent: var(--kv-level-0-accent);
+}
+.kv-levels__option[data-level='1'] {
+  --kv-level-bg: var(--kv-level-1-bg);
+  --kv-level-ink: var(--kv-level-1-ink);
+  --kv-level-accent: var(--kv-level-1-accent);
+}
+.kv-levels__option[data-level='2'] {
+  --kv-level-bg: var(--kv-level-2-bg);
+  --kv-level-ink: var(--kv-level-2-ink);
+  --kv-level-accent: var(--kv-level-2-accent);
+}
+.kv-levels__option[data-level='3'] {
+  --kv-level-bg: var(--kv-level-3-bg);
+  --kv-level-ink: var(--kv-level-3-ink);
+  --kv-level-accent: var(--kv-level-3-accent);
+}
+
+.kv-levels__num {
+  font-size: 10px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--kv-text-2);
+}
+
+.kv-levels__label {
+  position: relative;
+  display: inline-block;
+}
+
+/* Translucent marker swipe sitting behind the label, skewed like a pen mark. */
+.kv-levels__band {
+  position: absolute;
+  inset: 1px -3px 0;
+  background: var(--kv-level-accent);
+  opacity: 0.38;
+  transform: skewX(-6deg);
+  pointer-events: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kv-levels__label-text {
+  position: relative;
+  z-index: 1;
+}
+
+.kv-levels__option.is-selected {
+  background: var(--kv-level-bg);
+  border-color: var(--kv-level-accent);
+  color: var(--kv-level-ink);
+  font-weight: 700;
+}
+
+.kv-levels__option.is-selected .kv-levels__num {
+  color: var(--kv-level-ink);
+}
+
+.kv-levels__option.is-selected .kv-levels__band {
+  opacity: 0.85;
+}
+
+.kv-levels__check {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--kv-level-ink);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kv-levels__option:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 
 /* ---------- photo capture ---------- */

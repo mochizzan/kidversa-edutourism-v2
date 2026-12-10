@@ -169,7 +169,8 @@ export interface ReportsRow {
 
 export interface AssessmentRow {
   said: number
-  stars: number | null
+  /** Achievement level 0 (Belum) … 3 (Mandiri); null = not assessed. */
+  level: number | null
   note: string | null
   assessor_id: number | null
   updated_at: string

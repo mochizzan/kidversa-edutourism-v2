@@ -1,7 +1,7 @@
 /**
  * Assessment save integration (FL-09 / F-09): the topic page loads
- * detail + assessments + readiness + child, and clicking a star PUTs
- * `{stars}` to the per-activity binding path and shows "Tersimpan".
+ * detail + assessments + readiness + child, and clicking a level PUTs
+ * `{level}` to the per-activity binding path and shows "Tersimpan".
  */
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
@@ -72,14 +72,14 @@ function assessmentHandlers(capture: PutCapture) {
       capture.url = request.url
       capture.body = await request.json()
       return HttpResponse.json({
-        data: { said: 10, stars: 4, note: null, updated_at: '2026-10-09T10:00:00Z' },
+        data: { said: 10, level: 3, note: null, updated_at: '2026-10-09T10:00:00Z' },
       })
     }),
   ]
 }
 
 describe('assessment form save', () => {
-  it('PUTs {stars} to the per-activity path and reports Tersimpan', async () => {
+  it('PUTs {level} to the per-activity path and reports Tersimpan', async () => {
     const capture: PutCapture = { calls: 0, url: null, body: null }
     server.use(...assessmentHandlers(capture))
     const user = userEvent.setup()
@@ -93,12 +93,12 @@ describe('assessment form save', () => {
     await screen.findByText('Mengamati motif')
     await screen.findByText('Menggambar motif')
 
-    const star4 = screen.getAllByRole('radio', { name: '4 — BSB' })[0]
-    await user.click(star4)
+    const level3 = screen.getAllByRole('radio', { name: '3 — Mandiri' })[0]
+    await user.click(level3)
 
     await screen.findByText('Tersimpan')
     expect(capture.calls).toBe(1)
     expect(capture.url).toContain('/api/sessions/1/topics/3/children/2/activities/10')
-    expect(capture.body).toEqual({ stars: 4 })
+    expect(capture.body).toEqual({ level: 3 })
   })
 })

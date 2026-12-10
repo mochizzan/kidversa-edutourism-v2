@@ -1,7 +1,7 @@
 /*
- * Page-local touch rules for the assessment page. The tabs and the rating
- * scale (StarInput → antd Rate) are the only small controls here; the cards
- * themselves are already full-width single-column.
+ * Page-local touch rules for the assessment page. The topic tabs and the 0–3
+ * level buttons are the only small controls here; the cards themselves are
+ * already full-width single-column.
  */
 
 @media (max-width: 768px) {
@@ -41,27 +41,15 @@
     min-height: 44px;
   }
 
-  /* antd Rate puts the click handler on the inner role="radio" div, not on the
-     <li>. Grow that div to 44×44 and centre the glyph in both halves so the
-     filled overlay still lines up with the visible star. */
-  .kv-assessment .kv-stars .ant-rate-star {
-    width: 44px;
-    height: 44px;
-    margin-inline-end: 0;
-  }
-
-  .kv-assessment .kv-stars .ant-rate-star > div {
+  /* The whole level option (number + label + marker band) is the target, so
+     grow it to 44×44 under a coarse pointer instead of relying on tiny glyphs. */
+  .kv-assessment .kv-levels__option {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 8px;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-  }
-
-  .kv-assessment .kv-stars .ant-rate-star-first {
-    width: 100%;
-    display: inline-flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
     justify-content: center;
   }
 }

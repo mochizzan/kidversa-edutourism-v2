@@ -1,11 +1,11 @@
 {
   "title": "Penilaian",
-  "stars": {
-    "groupLabel": "Penilaian bintang 1–4",
-    "1": "BB",
-    "2": "MB",
-    "3": "BSH",
-    "4": "BSB"
+  "levels": {
+    "groupLabel": "Tingkat pencapaian 0–3",
+    "0": "Belum",
+    "1": "Mulai",
+    "2": "Bisa",
+    "3": "Mandiri"
   },
   "note": {
     "placeholder": "Catatan untuk kegiatan ini (maks. 2000 karakter)"

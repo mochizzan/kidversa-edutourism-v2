@@ -21,7 +21,7 @@
     "description": "Rate the children in your groups, complete their photo galleries, then leave session closing to an admin.",
     "sections": {
       "start": { "title": "Finding your assignment" },
-      "evaluate": { "title": "Rating participants" },
+      "evaluate": { "title": "Assessing participants" },
       "after": { "title": "Closing the session" }
     },
     "steps": {
@@ -56,15 +56,15 @@
         "shotCaption": "Session detail with group cards and a Rate link on each child."
       },
       "rate": {
-        "title": "Give each activity a star rating",
+        "title": "Set an achievement level for each activity",
         "bullets": [
           "If the session has several topics, choose the topic tab first.",
-          "On every activity card, select one star from 1 to 4: BB, MB, BSH, or BSB.",
-          "Stars save automatically. Repeat until every activity has a star.",
-          "Watch the Rating x/y progress at the top of the page."
+          "On every activity card, select one level from 0 to 3: Not started, Beginning, Competent, or Independent.",
+          "Levels save automatically. Repeat until every activity has a level.",
+          "Watch the Assessment x/y progress at the top of the page."
         ],
-        "tip": "Stars can only be set while the session is Opened and for children in your own group.",
-        "shotCaption": "Assessment page with activity cards and star choices."
+        "tip": "Levels can only be set while the session is Opened and for children in your own group.",
+        "shotCaption": "Assessment page with activity cards and 0–3 level choices."
       },
       "note": {
         "title": "Write a note and save it",
@@ -89,9 +89,9 @@
       "closing": {
         "title": "An admin closes the session",
         "bullets": [
-          "Once ratings are done, an Admin or Super admin selects Close session.",
+          "Once assessments are done, an Admin or Super admin selects Close session.",
           "The session status changes to Finished.",
-          "Stars and notes become read-only, while narratives, missions, photos and reports stay editable."
+          "Levels and notes become read-only, while narratives, missions, photos and reports stay editable."
         ],
         "tip": "Facilitators do not close sessions themselves. Closing is done by an Admin or Super admin.",
         "shotCaption": "The Close session button on the session detail page, available to admins."

@@ -56,15 +56,15 @@
         "shotCaption": "Detail sesi dengan kartu kelompok dan tautan Nilai pada setiap anak."
       },
       "rate": {
-        "title": "Beri bintang untuk setiap kegiatan",
+        "title": "Tentukan tingkat pencapaian setiap kegiatan",
         "bullets": [
           "Jika sesi memiliki beberapa topik, pilih tab topik terlebih dahulu.",
-          "Pada setiap kartu kegiatan, klik salah satu bintang 1 sampai 4: BB, MB, BSH, atau BSB.",
-          "Bintang tersimpan otomatis. Ulangi sampai seluruh kegiatan berbintang.",
+          "Pada setiap kartu kegiatan, pilih salah satu tingkat 0 sampai 3: Belum, Mulai, Bisa, atau Mandiri.",
+          "Tingkat tersimpan otomatis. Ulangi sampai seluruh kegiatan memiliki tingkat.",
           "Pantau progres Penilaian x/y di bagian atas halaman."
         ],
-        "tip": "Bintang hanya dapat diisi saat sesi berstatus Dibuka dan untuk anak di kelompok Anda.",
-        "shotCaption": "Halaman penilaian dengan kartu kegiatan dan pilihan bintang."
+        "tip": "Tingkat hanya dapat diisi saat sesi berstatus Dibuka dan untuk anak di kelompok Anda.",
+        "shotCaption": "Halaman penilaian dengan kartu kegiatan dan pilihan tingkat 0–3."
       },
       "note": {
         "title": "Tulis catatan dan simpan",
@@ -91,7 +91,7 @@
         "bullets": [
           "Setelah penilaian selesai, Admin atau Superadmin mengklik Tutup sesi.",
           "Status sesi berubah menjadi Selesai.",
-          "Bintang dan catatan menjadi hanya-baca, tetapi narasi, misi, foto, dan rapor tetap dapat diubah."
+          "Tingkat dan catatan menjadi hanya-baca, tetapi narasi, misi, foto, dan rapor tetap dapat diubah."
         ],
         "tip": "Fasilitator tidak menutup sesi sendiri. Penutupan dilakukan oleh Admin atau Superadmin.",
         "shotCaption": "Tombol Tutup sesi pada detail sesi, tersedia untuk Admin dan Superadmin."

@@ -32,7 +32,7 @@ export interface ReportData {
   group: { name: string } | null
   attestation: { name: string; role: string }
   narrative: { text: string | null; generated_at: string | null }
-  outcomes: Array<{ said: number; activity_name: string; indicator: string; stars: number; note: string }>
+  outcomes: Array<{ said: number; activity_name: string; indicator: string; level: number; note: string }>
   missions: Array<{ mission_id: number; name: string }>
   badges: {
     topic: { name: string; image_url: string } | null

@@ -1,5 +1,5 @@
 /**
- * Assessment page (F-09 / FL-09): StarInput auto-save PUT contract, the
+ * Assessment page (F-09 / FL-09): LevelInput (0–3) auto-save PUT contract, the
  * ≤2000 note cap, per-card saved/error states with retry, read-only banners
  * per session status, NOT_OWNER, SESSION_LOCKED → toast + detail reload,
  * CHILD_INACTIVE, the readiness.changed full-value signal, the
@@ -48,7 +48,7 @@ function assessmentHandlers(
     http.put('/api/sessions/1/topics/3/children/2/activities/10', async ({ request }) => {
       capture.calls += 1
       capture.body = await request.json()
-      return put ? put() : HttpResponse.json({ data: { said: 10, stars: 4, note: null, updated_at: '2026-10-09T10:00:00Z' } })
+      return put ? put() : HttpResponse.json({ data: { said: 10, level: 3, note: null, updated_at: '2026-10-09T10:00:00Z' } })
     }),
   ]
 }
@@ -57,7 +57,7 @@ const FAS_SESSION = () => makeLoginData({ user: makeUser({ role: 'FASILITATOR' }
 const ADMIN_SESSION = () => makeLoginData({ user: makeUser({ role: 'ADMIN' }) })
 
 describe('assessment form save', () => {
-  it('PUTs {stars} to the per-activity path and reports Tersimpan with the new progress', async () => {
+  it('PUTs {level} to the per-activity path and reports Tersimpan with the new progress', async () => {
     const capture: PutCapture = { calls: 0, body: null }
     server.use(...assessmentHandlers(capture))
     const user = userEvent.setup()
@@ -73,12 +73,12 @@ describe('assessment form save', () => {
     expect(document.querySelectorAll('.ant-progress-steps-item')).toHaveLength(2)
     expect(document.querySelectorAll('.ant-progress-steps-item-active')).toHaveLength(0)
 
-    const star4 = screen.getAllByRole('radio', { name: '4 — BSB' })[0]
-    await user.click(star4)
+    const level3 = screen.getAllByRole('radio', { name: '3 — Mandiri' })[0]
+    await user.click(level3)
 
     await screen.findByText('Tersimpan')
     expect(capture.calls).toBe(1)
-    expect(capture.body).toEqual({ stars: 4 })
+    expect(capture.body).toEqual({ level: 3 })
     expect(screen.getByText('Penilaian 1/2')).toBeInTheDocument()
     expect(document.querySelectorAll('.ant-progress-steps-item')).toHaveLength(2)
     expect(document.querySelectorAll('.ant-progress-steps-item-active')).toHaveLength(1)
@@ -101,12 +101,12 @@ describe('assessment form save', () => {
     expect(note).toHaveAttribute('maxlength', '2000')
 
     // Assess first (the note save button needs a value), then type + save.
-    await user.click(within(cards).getAllByRole('radio', { name: '3 — BSH' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '2 — Bisa' })[0])
     await screen.findByText('Tersimpan')
     await user.type(note, 'Sangat aktif')
     await user.click(within(cards).getByRole('button', { name: 'Simpan' }))
 
-    await waitFor(() => expect(capture.body).toEqual({ stars: 3, note: 'Sangat aktif' }))
+    await waitFor(() => expect(capture.body).toEqual({ level: 2, note: 'Sangat aktif' }))
     await screen.findAllByText('Tersimpan')
   })
 
@@ -119,7 +119,7 @@ describe('assessment form save', () => {
           if (failNext) {
             return HttpResponse.json({ error: { code: 'INTERNAL', message: 'boom' } })
           }
-          return HttpResponse.json({ data: { said: 10, stars: 2, note: null, updated_at: 'x' } })
+          return HttpResponse.json({ data: { said: 10, level: 1, note: null, updated_at: 'x' } })
         },
       }),
     )
@@ -131,14 +131,14 @@ describe('assessment form save', () => {
     })
 
     const cards = (await screen.findAllByText(/Mengamati motif/))[0].closest('.ant-card') as HTMLElement
-    await user.click(within(cards).getAllByRole('radio', { name: '2 — MB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '1 — Mulai' })[0])
 
     await within(cards).findByText('Gagal menyimpan')
     await screen.findByText('Terjadi kesalahan tak terduga. Coba lagi.')
 
     // Retry: flip the server, edit again (dirty) → save succeeds.
     failNext = false
-    await user.click(within(cards).getAllByRole('radio', { name: '1 — BB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '0 — Belum' })[0])
     await within(cards).findByText('Tersimpan')
     expect(capture.calls).toBe(2)
   })
@@ -165,7 +165,7 @@ describe('assessment form save', () => {
 
     const cards = (await screen.findAllByText(/Mengamati motif/))[0].closest('.ant-card') as HTMLElement
     const before = detailGets
-    await user.click(within(cards).getAllByRole('radio', { name: '4 — BSB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '3 — Mandiri' })[0])
 
     await screen.findByText('Sesi terkunci untuk perubahan ini.')
     await waitFor(() => expect(detailGets).toBeGreaterThan(before))
@@ -186,14 +186,14 @@ describe('assessment form save', () => {
     })
 
     const cards = (await screen.findAllByText(/Mengamati motif/))[0].closest('.ant-card') as HTMLElement
-    await user.click(within(cards).getAllByRole('radio', { name: '4 — BSB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '3 — Mandiri' })[0])
 
     // Toast + banner both carry the message.
     const notices = await screen.findAllByText('Anak sudah dinonaktifkan.')
     expect(notices.length).toBeGreaterThanOrEqual(2)
-    // Inputs are now disabled by the inactive banner (Rate radios expose
-    // aria-disabled rather than the disabled attribute).
-    expect(within(cards).getAllByRole('radio', { name: '4 — BSB' })[0]).toHaveAttribute(
+    // Inputs are now disabled by the inactive banner; the level buttons
+    // expose aria-disabled alongside the native disabled attribute.
+    expect(within(cards).getAllByRole('radio', { name: '3 — Mandiri' })[0]).toHaveAttribute(
       'aria-disabled',
       'true',
     )
@@ -211,8 +211,8 @@ describe('assessment read-only banners', () => {
 
     await screen.findAllByText(/Mengamati motif/)
     await screen.findByText('Sesi sudah selesai — penilaian hanya dapat dilihat.')
-    const star = screen.getAllByRole('radio', { name: '4 — BSB' })[0]
-    expect(star).toHaveAttribute('aria-disabled', 'true')
+    const radio = screen.getAllByRole('radio', { name: '3 — Mandiri' })[0]
+    expect(radio).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('DRAFT renders the not-opened banner', async () => {
@@ -239,9 +239,9 @@ describe('assessment read-only banners', () => {
     await screen.findByText(
       'Anda dapat melihat penilaian ini, tetapi hanya fasilitator yang dapat mengubahnya.',
     )
-    const star = screen.getAllByRole('radio', { name: '4 — BSB' })[0]
-    expect(star).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.setup().click(star)
+    const radio = screen.getAllByRole('radio', { name: '3 — Mandiri' })[0]
+    expect(radio).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.setup().click(radio)
     expect(capture.calls).toBe(0)
   })
 
@@ -437,12 +437,12 @@ describe('assessment header and body states', () => {
     let refetchCalls = 0
     server.use(
       ...assessmentHandlers(capture, {
-        assessments: [{ said: 10, stars: 4, note: 'Catatan awal', updated_at: '2026-09-30T08:00:00Z' }],
+        assessments: [{ said: 10, level: 3, note: 'Catatan awal', updated_at: '2026-09-30T08:00:00Z' }],
       }),
       http.get('/api/sessions/1/topics/3/children/2/assessments', () => {
         refetchCalls += 1
         const note = refetchCalls === 1 ? 'Catatan awal' : 'Nilai server basi'
-        return ok([{ said: 10, stars: 4, note, updated_at: '2026-09-30T08:00:00Z' }])
+        return ok([{ said: 10, level: 3, note, updated_at: '2026-09-30T08:00:00Z' }])
       }),
     )
     const user = userEvent.setup()
@@ -454,7 +454,7 @@ describe('assessment header and body states', () => {
 
     const cards = (await screen.findAllByText(/Mengamati motif/))[0].closest('.ant-card') as HTMLElement
     // Assess first, then REPLACE the prefilled note (dirty) WITHOUT saving.
-    await user.click(within(cards).getAllByRole('radio', { name: '4 — BSB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '3 — Mandiri' })[0])
     await screen.findByText('Tersimpan')
     const note = within(cards).getByPlaceholderText(
       'Catatan untuk kegiatan ini (maks. 2000 karakter)',
@@ -555,7 +555,7 @@ describe('assessment draft notice (beforeunload)', () => {
     expect(screen.queryByText(/belum tersimpan/)).toBeNull()
 
     // Assess (auto-save) — once Tersimpan lands the baseline adopts it.
-    await user.click(within(cards).getAllByRole('radio', { name: '4 — BSB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '3 — Mandiri' })[0])
     await screen.findByText('Tersimpan')
     expect(fireUnload()).toBe(false)
 
@@ -593,7 +593,7 @@ describe('assessment draft notice (beforeunload)', () => {
     })
 
     const cards = (await screen.findAllByText(/Mengamati motif/))[0].closest('.ant-card') as HTMLElement
-    await user.click(within(cards).getAllByRole('radio', { name: '4 — BSB' })[0])
+    await user.click(within(cards).getAllByRole('radio', { name: '3 — Mandiri' })[0])
 
     await within(cards).findByText('Gagal menyimpan')
     // The failed save never adopted a baseline → the input is still at risk.

@@ -33,7 +33,7 @@ const mainTable = () =>
 /* G2 canvas charts do not run under jsdom; the stub records the rows passed. */
 vi.mock('@ant-design/plots', () => ({
   Column: (props: { data: unknown }) => (
-    <div data-testid="star-chart" data-rows={JSON.stringify(props.data)} />
+    <div data-testid="level-chart" data-rows={JSON.stringify(props.data)} />
   ),
 }))
 
@@ -61,20 +61,20 @@ const EMPTY_OVERVIEW: OverviewData = {
 
 const ANALYTICS: AnalyticsData = {
   period: '7d',
-  star_distribution: [
-    { stars: 1, count: 1 },
-    { stars: 2, count: 2 },
-    { stars: 3, count: 5 },
-    { stars: 4, count: 8 },
+  level_distribution: [
+    { level: 0, count: 1 },
+    { level: 1, count: 2 },
+    { level: 2, count: 5 },
+    { level: 3, count: 8 },
   ],
-  topics: [{ topic_id: 3, name: 'Batik Nusantara', assessed: 4, total: 8, avg_stars: 3.5 }],
+  topics: [{ topic_id: 3, name: 'Batik Nusantara', assessed: 4, total: 8, avg_level: 3.5 }],
   sessions: [{ session_id: 7, name: 'Kelas Caping', date: '2026-10-05', percent: 75 }],
   facilitators: [{ id: 1, name: 'Dewi Lestari', assessments: 6 }],
 }
 
 const EMPTY_ANALYTICS: AnalyticsData = {
   period: '7d',
-  star_distribution: [],
+  level_distribution: [],
   topics: [],
   sessions: [],
   facilitators: [],
@@ -82,16 +82,16 @@ const EMPTY_ANALYTICS: AnalyticsData = {
 
 const ANALYTICS_30D: AnalyticsData = {
   period: '30d',
-  star_distribution: [{ stars: 4, count: 12 }],
-  topics: [{ topic_id: 3, name: 'Topik 30 Hari', assessed: 6, total: 10, avg_stars: 3.2 }],
+  level_distribution: [{ level: 3, count: 12 }],
+  topics: [{ topic_id: 3, name: 'Topik 30 Hari', assessed: 6, total: 10, avg_level: 3.2 }],
   sessions: [],
   facilitators: [],
 }
 
 const ANALYTICS_ALL: AnalyticsData = {
   period: 'all',
-  star_distribution: [{ stars: 4, count: 20 }],
-  topics: [{ topic_id: 3, name: 'Sepanjang Masa', assessed: 20, total: 20, avg_stars: 4 }],
+  level_distribution: [{ level: 3, count: 20 }],
+  topics: [{ topic_id: 3, name: 'Sepanjang Masa', assessed: 20, total: 20, avg_level: 3 }],
   sessions: [],
   facilitators: [],
 }
@@ -196,11 +196,11 @@ describe('dashboard load', () => {
     expect(screen.getByText('3/10')).toBeInTheDocument()
     expect(screen.getByText('30%')).toBeInTheDocument()
 
-    // Analytics sections: star distribution reaches the Column chart; topic
+    // Analytics sections: level distribution reaches the Column chart; topic
     // row, session and facilitator keep their numeric labels.
-    expect(screen.getByTestId('star-chart')).toHaveAttribute(
+    expect(screen.getByTestId('level-chart')).toHaveAttribute(
       'data-rows',
-      JSON.stringify(ANALYTICS.star_distribution),
+      JSON.stringify(ANALYTICS.level_distribution),
     )
     expect(screen.getByText('Batik Nusantara')).toBeInTheDocument()
     expect(screen.getByText('4/8')).toBeInTheDocument()
@@ -237,7 +237,7 @@ describe('dashboard load', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Layanan sedang sibuk. Coba lagi.')
     expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
-    expect(screen.queryByText('Sebaran bintang')).toBeNull()
+    expect(screen.queryByText('Sebaran tingkat')).toBeNull()
 
     failing = false
     await user.click(screen.getByRole('button', { name: 'Coba lagi' }))
@@ -307,11 +307,11 @@ describe('period switching', () => {
 
     // In flight: the layout skeleton holds the page, stale charts unmounted.
     expect(document.querySelector('.kv-dash-skeleton')).not.toBeNull()
-    expect(screen.queryByText('Sebaran bintang')).toBeNull()
+    expect(screen.queryByText('Sebaran tingkat')).toBeNull()
 
     gate.resolve(ANALYTICS_30D)
     await screen.findByText('Topik 30 Hari')
-    expect(screen.getByText('Sebaran bintang')).toBeInTheDocument()
+    expect(screen.getByText('Sebaran tingkat')).toBeInTheDocument()
 
     // The overview is period-independent: switching refetches analytics only.
     expect(periods).toEqual(['7d', '30d'])
@@ -372,7 +372,7 @@ describe('sse signal refetch', () => {
     // the warning alert + retry.
     expect(overviewCalls).toBe(2)
     expect(analyticsCalls).toBe(2)
-    expect(screen.getByText('Sebaran bintang')).toBeInTheDocument()
+    expect(screen.getByText('Sebaran tingkat')).toBeInTheDocument()
     expect(screen.getByText('Kelas Batik')).toBeInTheDocument()
     await until(() => screen.queryByText('Layanan sedang sibuk. Coba lagi.') !== null)
 
@@ -481,7 +481,7 @@ describe('school summary (SA-only)', () => {
     await screen.findByText('Kelas Batik')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Layanan sedang sibuk. Coba lagi.')
-    expect(screen.getByText('Sebaran bintang')).toBeInTheDocument()
+    expect(screen.getByText('Sebaran tingkat')).toBeInTheDocument()
     expect(screen.queryByText('Ringkasan per Sekolah')).toBeNull()
 
     failing = false

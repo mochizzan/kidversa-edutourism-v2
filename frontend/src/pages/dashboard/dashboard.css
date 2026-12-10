@@ -206,9 +206,15 @@
 }
 
 .kv-bar-row__avg {
-  min-width: 44px;
+  min-width: 72px;
   text-align: right;
   color: var(--kv-text-2);
+}
+
+.kv-bar-row__avg-label {
+  margin-left: 4px;
+  font-size: 9px;
+  font-weight: 400;
 }
 
 /* ---------- SA per-school summary ---------- */

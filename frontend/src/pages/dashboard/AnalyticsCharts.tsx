@@ -1,19 +1,18 @@
 /**
- * Analytics split (period-scoped): star distribution + topic progress on the
- * left, session completion + facilitator activity on the right. The star
+ * Analytics split (period-scoped): level distribution + topic progress on the
+ * left, session completion + facilitator activity on the right. The level
  * distribution is an @ant-design/plots Column chart (decision 39); the row
  * lists are antd Progress bars — every row keeps its numeric label (never
- * colour alone).
+ * colour alone). Bars are axis-labelled with the 0–3 level names, not stars.
  */
-import { StarFilled } from '@ant-design/icons'
 import { Column } from '@ant-design/plots'
 import { Card, Progress, Segmented, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import EmptyState from '../../components/EmptyState'
 import type { Period } from './DashboardPage'
 
-export interface StarRow {
-  stars: number
+export interface LevelRow {
+  level: number
   count: number
 }
 
@@ -22,7 +21,7 @@ export interface TopicRow {
   name: string
   assessed: number
   total: number
-  avg_stars: number
+  avg_level: number
 }
 
 export interface PeriodSessionRow {
@@ -41,7 +40,7 @@ export interface FacilitatorRow {
 /** `GET /api/dashboard/analytics?period=` payload (contracts-shapes, pinned). */
 export interface AnalyticsData {
   period: string
-  star_distribution: StarRow[]
+  level_distribution: LevelRow[]
   topics: TopicRow[]
   sessions: PeriodSessionRow[]
   facilitators: FacilitatorRow[]
@@ -54,7 +53,7 @@ export interface AnalyticsChartsProps {
 }
 
 export default function AnalyticsCharts({ data, period, onPeriodChange }: AnalyticsChartsProps) {
-  const { t } = useTranslation(['auth', 'common'])
+  const { t } = useTranslation(['auth', 'common', 'assessment'])
   const maxFacilitator = Math.max(1, ...data.facilitators.map((row) => row.assessments))
   const empty = <EmptyState title={t('common:empty')} />
 
@@ -78,17 +77,21 @@ export default function AnalyticsCharts({ data, period, onPeriodChange }: Analyt
           />
         }
       >
-        <h3 className="kv-dash__subtitle">{t('auth:dash.starDistribution')}</h3>
-        {data.star_distribution.every((row) => row.count === 0) ? (
+        <h3 className="kv-dash__subtitle">{t('auth:dash.levelDistribution')}</h3>
+        {data.level_distribution.every((row) => row.count === 0) ? (
           empty
         ) : (
           <div className="kv-dash__chart">
             <Column
-              data={data.star_distribution}
-              xField="stars"
+              data={data.level_distribution}
+              xField="level"
               yField="count"
               axis={{
-                x: { labelFormatter: (value: number) => `${value} ★`, tick: false, line: false },
+                x: {
+                  labelFormatter: (value: number) => t(`assessment:levels.${value}`),
+                  tick: false,
+                  line: false,
+                },
                 y: {
                   label: false,
                   tick: false,
@@ -123,7 +126,8 @@ export default function AnalyticsCharts({ data, period, onPeriodChange }: Analyt
                   format={() => `${topic.assessed}/${topic.total}`}
                 />
                 <span className="kv-num kv-bar-row__avg">
-                  <StarFilled /> {topic.avg_stars.toFixed(1)}
+                  {topic.avg_level.toFixed(1)}
+                  <span className="kv-bar-row__avg-label">{t('auth:dash.avgLevel')}</span>
                 </span>
               </div>
             )

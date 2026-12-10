@@ -50,7 +50,7 @@ describe('report view sections', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Kumpulkan 5 motif')).toBeInTheDocument()
     expect(screen.getByText('Mengamati motif')).toBeInTheDocument()
-    expect(screen.getByText('BSB')).toBeInTheDocument() // 4 stars
+    expect(screen.getByText('Mandiri')).toBeInTheDocument() // level 3
     expect(screen.getByText('Sangat percaya diri')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Badge' })).toBeInTheDocument()
     expect(screen.getByAltText('Badge Badge Batik')).toBeInTheDocument()
@@ -104,24 +104,86 @@ describe('report view sections', () => {
     expect(screen.getByText('Kelompok Merah')).toBeInTheDocument()
   })
 
-  it('renders out-of-range stars and mission names without a description tail', () => {
-    render(
+  it('renders level 0 as Belum, out-of-range levels as an em dash, and mission names without a description tail', () => {
+    const { container } = render(
       <ReportView
         data={reportData({
           outcomes: [
-            { said: 10, activity_name: 'Mengamati motif', indicator: 'X', stars: 0, note: '' },
-            { said: 11, activity_name: 'Menggambar motif', indicator: 'Y', stars: 5, note: '' },
+            { said: 10, activity_name: 'Mengamati motif', indicator: 'X', level: 0, note: '' },
+            { said: 11, activity_name: 'Menggambar motif', indicator: 'Y', level: 5, note: '' },
           ],
           missions: [{ mission_id: 1, name: 'Kumpulkan 5 motif' }],
         })}
       />,
     )
-    // Neither 0 nor 5 maps to a star label — the cell falls back to em dash.
-    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)
+    const cells = container.querySelectorAll('tbody .ra-table__level')
+    expect(cells).toHaveLength(2)
+    // 0 is a stored, valid level — it renders the Belum chip, never a blank.
+    expect(cells[0].querySelector('.ra-level')).toHaveAttribute('data-level', '0')
+    expect(cells[0]).toHaveTextContent('Belum')
+    // Out of range (5) falls back to the em dash only for that cell.
+    expect(cells[1].querySelector('.ra-level')).toBeNull()
+    expect(cells[1]).toHaveTextContent('—')
     // The mission line carries exactly the name; the report has no body slot.
     expect(screen.getByText('Kumpulkan 5 motif').closest('li')).toHaveTextContent(
       /^Kumpulkan 5 motif$/,
     )
+  })
+
+  it('renders every level chip with its label and data-level value', () => {
+    const labels = ['Belum', 'Mulai', 'Bisa', 'Mandiri']
+    const { container } = render(
+      <ReportView
+        data={reportData({
+          outcomes: [0, 1, 2, 3].map((level, index) => ({
+            said: index + 1,
+            activity_name: `Kegiatan ${index + 1}`,
+            indicator: '',
+            level,
+            note: '',
+          })),
+        })}
+      />,
+    )
+    const chips = container.querySelectorAll('.ra-level')
+    expect(chips).toHaveLength(4)
+    chips.forEach((chip, index) => {
+      expect(chip).toHaveAttribute('data-level', String(index))
+      expect(chip.querySelector('.ra-level__text')).toHaveTextContent(labels[index])
+      expect(chip.querySelector('.ra-level__swatch')).not.toBeNull()
+    })
+    expect(container.querySelectorAll('.ra-level__swatch[aria-hidden="true"]')).toHaveLength(4)
+  })
+
+  it('only renders a chip for integer levels within 0–3', () => {
+    const { container } = render(
+      <ReportView
+        data={reportData({
+          outcomes: [-1, 3.5, 5].map((level, index) => ({
+            said: index + 1,
+            activity_name: `Kegiatan ${index + 1}`,
+            indicator: '',
+            level,
+            note: '',
+          })),
+        })}
+      />,
+    )
+    expect(container.querySelectorAll('.ra-level')).toHaveLength(0)
+    const cells = container.querySelectorAll('tbody .ra-table__level')
+    expect(Array.from(cells).map((cell) => cell.textContent)).toEqual(['—', '—', '—'])
+  })
+
+  it('labels the assessment column and empty hint with tingkat, not nilai', () => {
+    const { container } = render(
+      <ReportView data={reportData({ outcomes: [], missions: [] })} />,
+    )
+    expect(screen.getByRole('columnheader', { name: 'Tingkat' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Nilai' })).toBeNull()
+    expect(container.querySelector('.ra-table caption')).toHaveTextContent(
+      'Nama kegiatan dan tingkat pencapaian',
+    )
+    expect(screen.getByText('Tingkat kegiatan tampil setelah dinilai fasilitator.')).toBeInTheDocument()
   })
 
   it('the incomplete banner without missing rows ends with a bare period', () => {
@@ -273,6 +335,30 @@ describe('report branding and credits', () => {
     expect(Array.from(credits.querySelectorAll('span')).map((node) => node.textContent)).toEqual([
       '© 2025 Kidversa',
     ])
+  })
+})
+
+describe('report level chip CSS contract', () => {
+  it('uses highlighter level chips instead of the old star rating', () => {
+    expect(reportCss).not.toMatch(/\.ra-star\b/)
+    expect(reportCss).not.toMatch(/\.ra-table__star\b/)
+    expect(reportCss).toMatch(/\.ra-table \.ra-table__level\s*\{[^}]*width:\s*24mm/)
+    expect(reportCss).toMatch(/\.ra-level\s*\{[^}]*print-color-adjust:\s*exact/)
+    expect(reportCss).toMatch(/\.ra-level\s*\{[^}]*-webkit-print-color-adjust:\s*exact/)
+    expect(reportCss).toMatch(/\.ra-level__swatch\s*\{[^}]*transform:\s*rotate\(/)
+    expect(reportCss).toMatch(/\.ra-level\s*\{[^}]*font-size:\s*8px/)
+
+    for (const level of [0, 1, 2, 3]) {
+      expect(reportCss).toMatch(new RegExp(`--ra-level-${level}-bg:\\s*#[0-9A-Fa-f]{6};`))
+      expect(reportCss).toMatch(new RegExp(`--ra-level-${level}-ink:\\s*#[0-9A-Fa-f]{6};`))
+      expect(reportCss).toMatch(new RegExp(`--ra-level-${level}-accent:\\s*#[0-9A-Fa-f]{6};`))
+      expect(reportCss).toMatch(new RegExp(`\\.ra-level\\[data-level='${level}'\\]\\s*\\{`))
+      expect(reportCss).toMatch(
+        new RegExp(
+          `linear-gradient\\(transparent 45%,\\s*var\\(--ra-level-${level}-bg\\) 45%\\)`,
+        ),
+      )
+    }
   })
 })
 

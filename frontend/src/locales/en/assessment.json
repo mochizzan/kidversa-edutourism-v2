@@ -1,11 +1,11 @@
 {
   "title": "Assessment",
-  "stars": {
-    "groupLabel": "Star rating 1–4",
-    "1": "BB",
-    "2": "MB",
-    "3": "BSH",
-    "4": "BSB"
+  "levels": {
+    "groupLabel": "Achievement level 0–3",
+    "0": "Not started",
+    "1": "Beginning",
+    "2": "Competent",
+    "3": "Independent"
   },
   "note": {
     "placeholder": "Note for this activity (max 2000 characters)"

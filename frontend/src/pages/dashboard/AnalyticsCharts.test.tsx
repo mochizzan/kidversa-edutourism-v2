@@ -1,5 +1,5 @@
 /**
- * AnalyticsCharts (F-13 split): the star distribution Column chart (mocked —
+ * AnalyticsCharts (F-13 split): the level distribution Column chart (mocked —
  * @ant-design/plots renders to canvas), topic rows (with the total=0 guard),
  * session completion and facilitator Progress rows, the Segmented period
  * switch and the per-list empty placeholders — rendered directly with a spy
@@ -14,21 +14,21 @@ import { renderApp } from '../../test/render'
 /* G2 canvas charts do not run under jsdom; the stub records the rows passed. */
 vi.mock('@ant-design/plots', () => ({
   Column: (props: { data: unknown }) => (
-    <div data-testid="star-chart" data-rows={JSON.stringify(props.data)} />
+    <div data-testid="level-chart" data-rows={JSON.stringify(props.data)} />
   ),
 }))
 
 const FULL: AnalyticsData = {
   period: '7d',
-  star_distribution: [
-    { stars: 1, count: 1 },
-    { stars: 2, count: 2 },
-    { stars: 3, count: 5 },
-    { stars: 4, count: 8 },
+  level_distribution: [
+    { level: 0, count: 1 },
+    { level: 1, count: 2 },
+    { level: 2, count: 5 },
+    { level: 3, count: 8 },
   ],
   topics: [
-    { topic_id: 3, name: 'Batik Nusantara', assessed: 4, total: 8, avg_stars: 3.5 },
-    { topic_id: 9, name: 'Topik Kosong', assessed: 0, total: 0, avg_stars: 0 },
+    { topic_id: 3, name: 'Batik Nusantara', assessed: 4, total: 8, avg_level: 3.5 },
+    { topic_id: 9, name: 'Topik Kosong', assessed: 0, total: 0, avg_level: 0 },
   ],
   sessions: [
     { session_id: 5, name: 'Kelas Batik', date: '2026-10-09', percent: 75 },
@@ -42,7 +42,7 @@ const FULL: AnalyticsData = {
 
 const EMPTY: AnalyticsData = {
   period: '7d',
-  star_distribution: [],
+  level_distribution: [],
   topics: [],
   sessions: [],
   facilitators: [],
@@ -55,25 +55,25 @@ function barRow(label: string): HTMLElement {
   return row as HTMLElement
 }
 
-describe('star distribution', () => {
-  it('feeds every star row to the Column chart', () => {
+describe('level distribution', () => {
+  it('feeds every level row to the Column chart', () => {
     renderApp(<AnalyticsCharts data={FULL} period="7d" onPeriodChange={vi.fn()} />)
 
-    expect(screen.getByTestId('star-chart')).toHaveAttribute(
+    expect(screen.getByTestId('level-chart')).toHaveAttribute(
       'data-rows',
-      JSON.stringify(FULL.star_distribution),
+      JSON.stringify(FULL.level_distribution),
     )
   })
 })
 
 describe('topic rows', () => {
-  it('renders name, assessed/total and the average stars', () => {
+  it('renders name, assessed/total and the average level', () => {
     renderApp(<AnalyticsCharts data={FULL} period="7d" onPeriodChange={vi.fn()} />)
 
     const row = barRow('Batik Nusantara')
     expect(within(row).getByText('4/8')).toBeInTheDocument()
     expect(within(row).getByText('3.5')).toBeInTheDocument()
-    expect(row.querySelector('.anticon-star')).not.toBeNull()
+    expect(within(row).getByText('Rata-rata')).toBeInTheDocument()
     expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
   })
 
@@ -134,7 +134,7 @@ describe('empty state', () => {
   it('renders an empty placeholder per empty list', () => {
     renderApp(<AnalyticsCharts data={EMPTY} period="7d" onPeriodChange={vi.fn()} />)
 
-    // star distribution + topics + sessions + facilitators.
+    // level distribution + topics + sessions + facilitators.
     expect(screen.getAllByText('Tidak ada data')).toHaveLength(4)
   })
 })

@@ -10,7 +10,8 @@
  * The block structure follows the supplied wireframe (header seals + title;
  * portrait/badges | identity/assessment; missions | narrative; signature),
  * dressed as a finished A4 keepsake: Kidversa brand palette, real iconography,
- * level-coded rating chips, and designed empty states for every optional slot.
+ * 0–3 level chips drawn as translucent highlighter swipes, and designed empty
+ * states for every optional slot.
  *
  * Single-page scale: the content node is measured against the 277mm sheet and
  * uniformly scaled down when it exceeds one page. The overflow notice is
@@ -22,8 +23,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './report.css'
 import type { ReportData } from './types'
 
-/** 1↔BB, 2↔MB, 3↔BSH, 4↔BSB (05-DATA). */
-const STAR_LABELS = ['', 'BB', 'MB', 'BSH', 'BSB']
+/** 0=Belum, 1=Mulai, 2=Bisa, 3=Mandiri — a stored level, never a 1–4 star rating. */
+const LEVEL_LABELS = ['Belum', 'Mulai', 'Bisa', 'Mandiri']
 
 const EM_DASH = '—'
 
@@ -387,12 +388,12 @@ export default function ReportView({ data, onOverflowChange }: ReportViewProps) 
                   <span className="ra-table-card__count">{data.outcomes.length} kegiatan</span>
                 </div>
                 <table className="ra-table">
-                  <caption className="ra-sr-only">Nama kegiatan dan nilai</caption>
+                  <caption className="ra-sr-only">Nama kegiatan dan tingkat pencapaian</caption>
                   <thead>
                     <tr>
                       <th scope="col">Nama Kegiatan</th>
-                      <th scope="col" className="ra-table__star">
-                        Nilai
+                      <th scope="col" className="ra-table__level">
+                        Tingkat
                       </th>
                     </tr>
                   </thead>
@@ -403,7 +404,7 @@ export default function ReportView({ data, onOverflowChange }: ReportViewProps) 
                           <EmptyState
                             icon="list"
                             title="Belum ada penilaian"
-                            hint="Nilai kegiatan tampil setelah dinilai fasilitator."
+                            hint="Tingkat kegiatan tampil setelah dinilai fasilitator."
                             variant="table"
                           />
                         </td>
@@ -418,11 +419,13 @@ export default function ReportView({ data, onOverflowChange }: ReportViewProps) 
                               {outcome.note && <span className="ra-note">{outcome.note}</span>}
                             </span>
                           </th>
-                          <td className="ra-table__star">
-                            {outcome.stars >= 1 && outcome.stars <= 4 ? (
-                              <span className="ra-star" data-level={outcome.stars}>
-                                <UiIcon name="star" />
-                                <span>{STAR_LABELS[outcome.stars]}</span>
+                          <td className="ra-table__level">
+                            {Number.isInteger(outcome.level) &&
+                            outcome.level >= 0 &&
+                            outcome.level <= 3 ? (
+                              <span className="ra-level" data-level={outcome.level}>
+                                <span className="ra-level__swatch" aria-hidden="true" />
+                                <span className="ra-level__text">{LEVEL_LABELS[outcome.level]}</span>
                               </span>
                             ) : (
                               EM_DASH

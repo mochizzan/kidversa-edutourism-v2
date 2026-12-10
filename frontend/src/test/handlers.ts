@@ -171,7 +171,7 @@ export function reportData(overrides: Partial<ReportData> = {}): ReportData {
         said: 10,
         activity_name: 'Mengamati motif',
         indicator: 'Menyebutkan 3 motif',
-        stars: 4,
+        level: 3,
         note: 'Sangat percaya diri',
       },
     ],

@@ -8,8 +8,9 @@
  *
  * Visual language — "finished keepsake": the supplied wireframe's block order
  * is preserved, but every plate is a real, branded surface. Kidversa purple and
- * orange on warm paper, rounded layered cards, line icons, level-coded rating
- * chips, and illustrated empty states. No antd, no Tailwind, no gradients.
+ * orange on warm paper, rounded layered cards, line icons, 0–3 level chips drawn
+ * as translucent highlighter swipes, and illustrated empty states. No antd, no
+ * Tailwind, no decorative gradients.
  */
 
 @page {
@@ -36,6 +37,19 @@
   --ra-line: #e6dcf2;
   --ra-line-2: #d2c2e8;
   --ra-shadow: 0 2px 9px rgba(91, 42, 145, 0.07);
+  /* 0–3 achievement levels: highlighter swipe / ink / solid stroke colours. */
+  --ra-level-0-bg: #FFE1E0;
+  --ra-level-0-ink: #9B1C1C;
+  --ra-level-0-accent: #C4302B;
+  --ra-level-1-bg: #FFF1BF;
+  --ra-level-1-ink: #7A5600;
+  --ra-level-1-accent: #D9A400;
+  --ra-level-2-bg: #DDF2DF;
+  --ra-level-2-ink: #1E6B34;
+  --ra-level-2-accent: #2E9E52;
+  --ra-level-3-bg: #DDEBFF;
+  --ra-level-3-ink: #1A4F9C;
+  --ra-level-3-accent: #2E6FD9;
   --ra-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
 }
@@ -606,12 +620,12 @@
   border-bottom: 0;
 }
 
-.ra-table .ra-table__star {
+.ra-table .ra-table__level {
   width: 24mm;
   text-align: center;
 }
 
-.ra-table thead .ra-table__star {
+.ra-table thead .ra-table__level {
   text-align: center;
 }
 
@@ -642,51 +656,87 @@
   color: var(--ra-primary-2);
 }
 
-/* Level-coded, always paired with its BB/MB/BSH/BSB label. */
-.ra-star {
+/* 0–3 achievement levels: a solid rotated highlighter stroke beside a label
+   that sits on a translucent swipe. Colour is never the sole signal — the
+   Belum/Mulai/Bisa/Mandiri text always carries the meaning, including on a
+   black-and-white print. Level 0 is a real stored value, not a blank. */
+.ra-level {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 1mm;
-  padding: 0.8mm 2mm;
-  border-radius: 999px;
-  background: var(--ra-surface-2);
+  gap: 1.2mm;
+  padding: 0.6mm 1.6mm;
+  border-radius: 1.5mm;
   font-size: 8px;
   line-height: 11px;
   font-weight: 800;
-  color: var(--ra-primary);
+  white-space: nowrap;
+  color: var(--ra-ink);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
 }
 
-.ra-star svg {
-  width: 3mm;
-  height: 3mm;
+.ra-level__swatch {
+  display: block;
+  flex: none;
+  width: 2.6mm;
+  height: 1.3mm;
+  border-radius: 0.4mm;
+  background: var(--ra-level-0-accent);
+  transform: rotate(-18deg);
 }
 
-.ra-star[data-level='2'] {
-  background: var(--ra-surface-3);
-  color: var(--ra-orange-ink);
+.ra-level__text {
+  padding: 0 0.6mm;
+  background: linear-gradient(transparent 45%, var(--ra-level-0-bg) 45%);
 }
 
-.ra-star[data-level='2'] svg {
-  color: var(--ra-orange);
+.ra-level[data-level='0'] {
+  color: var(--ra-level-0-ink);
 }
 
-.ra-star[data-level='3'] {
-  background: #ffe2b8;
-  color: #784100;
+.ra-level[data-level='0'] .ra-level__swatch {
+  background: var(--ra-level-0-accent);
 }
 
-.ra-star[data-level='3'] svg {
-  color: #d97a06;
+.ra-level[data-level='0'] .ra-level__text {
+  background: linear-gradient(transparent 45%, var(--ra-level-0-bg) 45%);
 }
 
-.ra-star[data-level='4'] {
-  background: var(--ra-coral-soft);
-  color: var(--ra-coral-ink);
+.ra-level[data-level='1'] {
+  color: var(--ra-level-1-ink);
 }
 
-.ra-star[data-level='4'] svg {
-  color: var(--ra-coral);
+.ra-level[data-level='1'] .ra-level__swatch {
+  background: var(--ra-level-1-accent);
+}
+
+.ra-level[data-level='1'] .ra-level__text {
+  background: linear-gradient(transparent 45%, var(--ra-level-1-bg) 45%);
+}
+
+.ra-level[data-level='2'] {
+  color: var(--ra-level-2-ink);
+}
+
+.ra-level[data-level='2'] .ra-level__swatch {
+  background: var(--ra-level-2-accent);
+}
+
+.ra-level[data-level='2'] .ra-level__text {
+  background: linear-gradient(transparent 45%, var(--ra-level-2-bg) 45%);
+}
+
+.ra-level[data-level='3'] {
+  color: var(--ra-level-3-ink);
+}
+
+.ra-level[data-level='3'] .ra-level__swatch {
+  background: var(--ra-level-3-accent);
+}
+
+.ra-level[data-level='3'] .ra-level__text {
+  background: linear-gradient(transparent 45%, var(--ra-level-3-bg) 45%);
 }
 
 .ra-table__blank {

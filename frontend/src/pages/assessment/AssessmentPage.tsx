@@ -2,10 +2,11 @@
  * Assessment page `/assessment/:sid/:cid/:stid` (F-09 / FL-09).
  *
  * One session-detail fetch (topics + status) + `GET P/assessments` +
- * `GET P/readiness`. Per-activity card: StarInput (BB/MB/BSH/BSB) auto-saves
- * on change, the note saves via its own button (≤2000 chars) — partial saves
- * are fine, each card carries its own saving/saved/error state. Progress
- * = starred/total per topic (antd Progress steps).
+ * `GET P/readiness`. Per-activity card: LevelInput (0 Belum / 1 Mulai /
+ * 2 Bisa / 3 Mandiri) auto-saves on change, the note saves via its own button
+ * (≤2000 chars) — partial saves are fine, each card carries its own
+ * saving/saved/error state. Progress = assessed/total per topic (antd
+ * Progress steps); any saved level, including 0, counts as assessed.
  *
  * Read-only banners: DRAFT → "not opened yet", FINISHED → finished banner,
  * both via `SESSION_LOCKED` server-side too. FAS foreign child → NOT_OWNER
@@ -23,7 +24,7 @@ import { useNavigate, useParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import PageHeader from '../../components/PageHeader'
 import PageSkeleton from '../../components/PageSkeleton'
-import StarInput from '../../components/StarInput'
+import LevelInput from '../../components/LevelInput'
 import { api, errorCode, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { useCrumbName } from '../../lib/crumbs'
@@ -36,7 +37,8 @@ import { useSessionDetail } from '../sessions/shared'
 import './assessment-touch.css'
 
 interface CardValue {
-  stars: number | null
+  /** 0–3 saved level; null means not assessed yet. */
+  level: number | null
   note: string
 }
 
@@ -79,8 +81,8 @@ export default function AssessmentPage() {
       const baseline = persisted.get(Number(key))
       const differs =
         baseline === undefined
-          ? value.stars !== null || value.note !== ''
-          : baseline.stars !== value.stars || baseline.note !== value.note.trim()
+          ? value.level !== null || value.note !== ''
+          : baseline.level !== value.level || baseline.note !== value.note.trim()
       if (differs) return true
     }
     return false
@@ -107,12 +109,12 @@ export default function AssessmentPage() {
         const adopt = data.filter((row) => !dirtyRef.current.has(row.said))
         setValues((current) => {
           const next = { ...current }
-          for (const row of adopt) next[row.said] = { stars: row.stars, note: row.note ?? '' }
+          for (const row of adopt) next[row.said] = { level: row.level, note: row.note ?? '' }
           return next
         })
         setPersisted((current) => {
           const next = new Map(current)
-          for (const row of adopt) next.set(row.said, { stars: row.stars, note: row.note ?? '' })
+          for (const row of adopt) next.set(row.said, { level: row.level, note: row.note ?? '' })
           return next
         })
       },
@@ -162,12 +164,12 @@ export default function AssessmentPage() {
   }, [childId, topicId])
 
   const saveCard = async (said: number, value: CardValue, path: string) => {
-    if (value.stars === null) return
+    if (value.level === null) return
     setSaveState((current) => ({ ...current, [said]: 'saving' }))
     dirtyRef.current.delete(said)
     try {
       await api.put(`${path}/activities/${said}`, {
-        stars: value.stars,
+        level: value.level,
         note: value.note.trim() || undefined,
       })
       // Adopt the saved values as the new baseline (derived dirty → false now,
@@ -177,12 +179,12 @@ export default function AssessmentPage() {
       setRows((current) =>
         current
           ? current.map((row) =>
-              row.said === said ? { ...row, stars: value.stars, note: value.note.trim() || null } : row,
+              row.said === said ? { ...row, level: value.level, note: value.note.trim() || null } : row,
             )
           : current,
       )
       setPersisted((current) =>
-        new Map(current).set(said, { stars: value.stars, note: value.note.trim() }),
+        new Map(current).set(said, { level: value.level, note: value.note.trim() }),
       )
       setSaveState((current) => ({ ...current, [said]: 'saved' }))
     } catch (failure: unknown) {
@@ -252,16 +254,16 @@ export default function AssessmentPage() {
             ? t('viewOnly')
             : null
 
-  const done = topic.activities.filter((activity) => (values[activity.said]?.stars ?? null) !== null)
+  const done = topic.activities.filter((activity) => (values[activity.said]?.level ?? null) !== null)
     .length
 
   const card = (activity: { said: number; name: string; indicator: string }) => {
-    const value = values[activity.said] ?? { stars: null, note: '' }
+    const value = values[activity.said] ?? { level: null, note: '' }
     const state = saveState[activity.said]
     const baseline = rowsBySaid.get(activity.said)
     const dirty =
       baseline === undefined ||
-      baseline.stars !== value.stars ||
+      baseline.level !== value.level ||
       (baseline.note ?? '') !== value.note
     return (
       <Card key={activity.said} style={{ marginBottom: 12 }} title={activity.name}>
@@ -272,11 +274,11 @@ export default function AssessmentPage() {
         >
           {activity.indicator}
         </Typography.Text>
-        <StarInput
-          value={value.stars}
+        <LevelInput
+          value={value.level}
           disabled={!editable}
-          onChange={(stars) => {
-            const next = { stars, note: value.note }
+          onChange={(level) => {
+            const next = { level, note: value.note }
             dirtyRef.current.add(activity.said)
             setValues((current) => ({ ...current, [activity.said]: next }))
             if (editable) void saveCard(activity.said, next, prefix)
@@ -295,7 +297,7 @@ export default function AssessmentPage() {
               const note = event.target.value
               setValues((current) => ({
                 ...current,
-                [activity.said]: { stars: value.stars, note },
+                [activity.said]: { level: value.level, note },
               }))
             }}
           />
@@ -303,7 +305,7 @@ export default function AssessmentPage() {
         <Space className="kv-assessment__card-actions" style={{ marginTop: 8 }}>
           <Button
             size="small"
-            disabled={!editable || value.stars === null || !dirty || state === 'saving'}
+            disabled={!editable || value.level === null || !dirty || state === 'saving'}
             onClick={() => void saveCard(activity.said, value, prefix)}
           >
             {tc('actions.save')}
@@ -346,7 +348,7 @@ export default function AssessmentPage() {
           {t('progress', { done, total: topic.activities.length })}
         </Typography.Text>
         {/* Progress (spec 03 F-09): one step per activity — filled once
-            assessed (stars set). Decorative; the counter text above carries
+            assessed (a level set, including 0). Decorative; the counter text above carries
             the same numbers for screen readers. */}
         <Progress
           steps={Math.max(1, topic.activities.length)}
