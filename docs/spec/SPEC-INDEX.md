@@ -1,5 +1,22 @@
 # SPEC-INDEX — Kidversa EduTourism v2
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Specification Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang; rename ke model School terpasang 2026-11-18)
 
 ## [PEMBARUAN 2026-11-18] Rename penuh ke model School

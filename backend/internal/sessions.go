@@ -2855,7 +2855,7 @@ func loadCopyMaps(ctx context.Context, tx *sql.Tx, job copyJob, maps *copyMaps) 
 // copyActRow is one source assessment row of the copy read.
 type copyActRow struct {
 	activityID int64
-	stars      int
+	level      int
 	note       sql.NullString
 }
 
@@ -2936,17 +2936,17 @@ func copyCategory[S any](
 }
 
 // copyAssessments fills empty target cells (matched by master activity_id);
-// existing target stars are kept, unmatched/unfilled source rows skipped.
+// existing target levels are kept, unmatched/unfilled source rows skipped.
 func copyAssessments(ctx context.Context, tx *sql.Tx, job copyJob, maps *copyMaps) (int, int, error) {
 	return copyCategory(ctx, tx,
-		`SELECT sa.activity_id, a.stars, a.note
+		`SELECT sa.activity_id, a.level, a.note
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 WHERE a.session_id = ? AND a.child_id = ?`,
 		[]any{job.srcSID, job.cid},
 		func(rows *sql.Rows) (copyActRow, error) {
 			var r copyActRow
-			err := rows.Scan(&r.activityID, &r.stars, &r.note)
+			err := rows.Scan(&r.activityID, &r.level, &r.note)
 			return r, err
 		},
 		`SELECT session_activity_id FROM assessments
@@ -2959,11 +2959,11 @@ func copyAssessments(ctx context.Context, tx *sql.Tx, job copyJob, maps *copyMap
 		func(dst int64, r copyActRow) (bool, error) {
 			_, err := tx.ExecContext(ctx,
 				`INSERT INTO assessments
-				 (session_id, session_activity_id, child_id, school_id, stars, note,
+				 (session_id, session_activity_id, child_id, school_id, level, note,
 				  activity_name_snap, child_name_snap, assessor_id)
 				 SELECT ?, ?, ?, ?, ?, ?, sa.activity_name_snap, ?, ?
 				 FROM session_activities sa WHERE sa.id = ?`,
-				job.dstSID, dst, job.cid, job.school, r.stars, r.note,
+				job.dstSID, dst, job.cid, job.school, r.level, r.note,
 				job.childName, job.copier, dst)
 			if err != nil {
 				if isDuplicateErr(err) { // concurrent fill-empty race: keep existing

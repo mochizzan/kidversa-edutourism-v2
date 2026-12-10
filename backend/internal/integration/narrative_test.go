@@ -63,7 +63,7 @@ func expectNarrativeFASGates(mock sqlmock.Sqlmock, key string) {
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 3, "Catatan bagus"))
 	// The AI_FAILED envelope is recorded like any non-DB failure (200, not 5xx).
 	mock.ExpectExec(q("UPDATE idempotency_keys SET response = ?")).

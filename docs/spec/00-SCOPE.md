@@ -1,5 +1,22 @@
 # 00 — Scope
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-10-12] Audit spek 5 dimensi — konsistensi + notifikasi antd
@@ -69,7 +86,7 @@ to parents via WhatsApp (text + public links; no file attachments).
   delete = physical wipe, no trace). Groups/participants are mutable only
   while Draft; from Opened onward the roster is frozen and only group
   rename + facilitator replacement remain.
-- Assessment: star rating 1–4 (BB/MB/BSH/BSB) + observation note per child
+- Assessment: 0–3 level (Belum/Mulai/Bisa/Mandiri) + observation note per child
   per activity, saved per activity, partial save allowed.
 - Photos: max 10 per child per topic per session, 1 report candidate,
   camera capture with 9:16 frame overlay (frame fused) or gallery upload.
@@ -86,8 +103,8 @@ to parents via WhatsApp (text + public links; no file attachments).
   expiry countdown; plaintext reveal-on-demand (audited, single-shot
   self-destruct — purged immediately after the first reveal, decision 51)
   + revoke.
-- Dashboards, overview, analytics (counts; star distribution =
-  per-school global BB/MB/BSH/BSB + per-topic aggregate, decision 66 —
+- Dashboards, overview, analytics (counts; level distribution =
+  per-school global Belum/Mulai/Bisa/Mandiri + per-topic aggregate, decision 66 —
   per-activity histogram out of MVP; progress).
 - Bilingual UI (Indonesian default + English). Report content stays in
   Indonesian.
@@ -173,7 +190,7 @@ to parents via WhatsApp (text + public links; no file attachments).
   facilitator + N children; one child in at most 1 group per session
   (UNIQUE(child,session) + app check).
 - Badge: completion marker (topic-level + program-level), independent of
-  star values (completion-only).
+  level values (completion-only).
 - Misi (Mission): home activity from the per-school mission bank, linked
   to 1+ topics, manually picked (max 4, server-enforced) at report time.
 - Frame: PNG/JPG/WebP overlay for photos, owned per school, linkable to 1+ programs.

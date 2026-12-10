@@ -119,7 +119,7 @@ func narrativeExpectGates(mock sqlmock.Sqlmock, key string) {
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Menggambar Peta", 3, "Catatan bagus"))
 }
 
@@ -182,8 +182,8 @@ func TestNarrativeStreamDeltaDoneAndSaved(t *testing.T) {
 	// The SSE URL, key header and rendered prompt match the non-stream path.
 	require.Contains(t, cap.URL, ":streamGenerateContent?alt=sse")
 	require.Len(t, cap.APIKey, 1)
-	for _, want := range []string{"Menggambar Peta", "3/4", "BSH", "Catatan fasilitator", "Catatan bagus",
-		"Kegiatan:", "Bintang:", "Tingkat:", "Ayu", "Topik A", "8 years"} {
+	for _, want := range []string{"Menggambar Peta", "Bisa", "Catatan fasilitator", "Catatan bagus",
+		"Kegiatan:", "Tingkat:", "Ayu", "Topik A", "8 years"} {
 		require.Contains(t, cap.Payload, want, "prompt context is missing %q", want)
 	}
 }

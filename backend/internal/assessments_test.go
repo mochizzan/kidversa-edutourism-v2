@@ -103,10 +103,10 @@ func TestAssessmentPutHappyPathUpsertsAndPublishes(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id"}).AddRow(11).AddRow(12))
 
 	res := jsonReq(t, app, "PUT", "/api/sessions/2/topics/5/children/30/activities/11",
-		map[string]any{"stars": 3, "note": "Catatan bagus"}, h)
+		map[string]any{"level": 3, "note": "Catatan bagus"}, h)
 	data := requireDataEnvelope(t, res).(map[string]any)
 	require.Equal(t, float64(11), data["said"])
-	require.Equal(t, float64(3), data["stars"])
+	require.Equal(t, float64(3), data["level"])
 	require.Equal(t, "Catatan bagus", data["note"])
 	require.Equal(t, float64(3), data["assessor_id"])
 	require.NotEmpty(t, data["updated_at"])
@@ -123,9 +123,65 @@ func TestAssessmentPutHappyPathUpsertsAndPublishes(t *testing.T) {
 	ready := covNextFrame(t, sub, "readiness.changed after save")
 	require.Equal(t, "readiness.changed", ready.Entity)
 	require.NotNil(t, ready.Complete, "readiness.changed carries the full-value complete flag")
-	require.True(t, *ready.Complete, "both activities starred → complete")
+	require.True(t, *ready.Complete, "both activities assessed → complete")
 	require.Equal(t, int64(5), ready.Stid)
 	covNoFrame(t, sub, "exactly two signals per assessment save")
+}
+
+// TestAssessmentPutLevelZeroIsStoredAndCompletes: level 0 is an explicit
+// stored value (not missing), so it passes validation and still counts as an
+// assessed activity for presence-based completion.
+func TestAssessmentPutLevelZeroIsStoredAndCompletes(t *testing.T) {
+	s, mock := newTestServer(t)
+	app := newTestApp(t, s)
+	h := assessmentFASHeaders(t, s, mock)
+	sub := covSubscribe(t, s, ScopeSnapshot{Role: "ADMIN", SchoolID: 1})
+
+	mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM session_members WHERE session_id = ? AND child_id = ?)")).
+		WithArgs(int64(2), int64(30)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(1))
+	caxExpectFASOwner(mock)
+	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
+		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
+	mock.ExpectQuery(q("SELECT sa.activity_name_snap FROM session_activities sa")).
+		WithArgs(int64(11), int64(5), int64(2), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap"}).AddRow("Aktivitas A"))
+	mock.ExpectQuery(q("SELECT name, is_active FROM children WHERE id = ? AND school_id = ?")).
+		WithArgs(int64(30), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"name", "is_active"}).AddRow("Ayu", true))
+	mock.ExpectQuery(q("SELECT g.facilitator_id FROM session_members sm")).
+		WithArgs(int64(2), int64(30)).
+		WillReturnRows(sqlmock.NewRows([]string{"facilitator_id"}).AddRow(3))
+	mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM users")).
+		WithArgs(int64(3), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(1))
+	mock.ExpectBegin()
+	caxExpectStatusLockTx(mock, "OPENED")
+	mock.ExpectExec(q("INSERT INTO assessments")).
+		WithArgs(int64(2), int64(11), int64(30), int64(1), 0, nil,
+			"Aktivitas A", "Ayu", int64(3)).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery(q("SELECT updated_at FROM assessments")).
+		WithArgs(int64(11), int64(30)).
+		WillReturnRows(sqlmock.NewRows([]string{"updated_at"}).AddRow(fixedTS))
+	mock.ExpectCommit()
+	mock.ExpectQuery(q("FROM session_activities sa WHERE sa.session_id = ?")).
+		WithArgs(int64(2), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"session_topic_id", "id", "activity_name_snap"}).
+			AddRow(5, 11, "Aktivitas A").
+			AddRow(5, 12, "Aktivitas B"))
+	mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).
+		WithArgs(int64(2), int64(30), int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id"}).AddRow(11).AddRow(12))
+
+	res := jsonReq(t, app, "PUT", "/api/sessions/2/topics/5/children/30/activities/11",
+		map[string]any{"level": 0}, h)
+	data := requireDataEnvelope(t, res).(map[string]any)
+	require.Equal(t, float64(0), data["level"], "0 is a real stored level")
+	covNextFrame(t, sub, "assessment.changed after level-0 save")
+	ready := covNextFrame(t, sub, "readiness.changed after level-0 save")
+	require.NotNil(t, ready.Complete)
+	require.True(t, *ready.Complete, "a saved level 0 still counts as assessed")
 }
 
 // TestAssessmentPutGateMatrix: the shared P gates in specification order —
@@ -152,19 +208,19 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active"}).AddRow("Ayu", active))
 	}
 
-	t.Run("stars above 4 is validation before any db work", func(t *testing.T) {
+	t.Run("level above 3 is validation before any db work", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := assessmentFASHeaders(t, s, mock)
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 5}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 4}, h)
 		requireErrEnvelope(t, res, CodeValidation)
 	})
 
-	t.Run("stars zero is validation", func(t *testing.T) {
+	t.Run("negative level is validation", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := assessmentFASHeaders(t, s, mock)
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 0}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": -1}, h)
 		requireErrEnvelope(t, res, CodeValidation)
 	})
 
@@ -173,7 +229,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		app := newTestApp(t, s)
 		h := assessmentFASHeaders(t, s, mock)
 		res := jsonReq(t, app, "PUT", putPath,
-			map[string]any{"stars": 3, "note": strings.Repeat("n", 2001)}, h)
+			map[string]any{"level": 3, "note": strings.Repeat("n", 2001)}, h)
 		requireErrEnvelope(t, res, CodeValidation)
 	})
 
@@ -182,7 +238,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		app := newTestApp(t, s)
 		h := assessmentFASHeaders(t, s, mock)
 		expectMembership(mock, 0)
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 
@@ -193,7 +249,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		expectMembership(mock, 1)
 		caxExpectFASOwner(mock)
 		expectStatus(mock, "DRAFT")
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeSessionLocked)
 	})
 
@@ -204,7 +260,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		expectMembership(mock, 1)
 		caxExpectFASOwner(mock)
 		expectStatus(mock, "FINISHED")
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeSessionLocked)
 	})
 
@@ -217,7 +273,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		expectStatus(mock, "OPENED")
 		expectLinkage(mock)
 		expectChild(mock, false)
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeChildInactive)
 	})
 
@@ -233,7 +289,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		mock.ExpectQuery(q("SELECT g.facilitator_id FROM session_members sm")).
 			WithArgs(int64(2), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"facilitator_id"}).AddRow(nil))
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeGroupNoFacilitator)
 	})
 
@@ -245,7 +301,7 @@ func TestAssessmentPutGateMatrix(t *testing.T) {
 		mock.ExpectQuery(q("SELECT g.facilitator_id FROM session_members sm")).
 			WithArgs(int64(2), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"facilitator_id"}).AddRow(99))
-		res := jsonReq(t, app, "PUT", putPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", putPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotOwner)
 	})
 }
@@ -265,16 +321,16 @@ func TestAssessmentsListReturnsOnlyExistingRows(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"probe"}).AddRow(1))
 	mock.ExpectQuery(q("a.assessor_id, a.updated_at")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"said", "stars", "note", "assessor_id", "updated_at"}).
+		WillReturnRows(sqlmock.NewRows([]string{"said", "level", "note", "assessor_id", "updated_at"}).
 			AddRow(11, 3, "Bagus", int64(2), fixedTS).
-			AddRow(12, 4, nil, nil, fixedTS))
+			AddRow(12, 2, nil, nil, fixedTS))
 
 	res := doReq(t, app, "GET", "/api/sessions/2/topics/5/children/30/assessments", "", h)
 	data := requireDataEnvelope(t, res).([]any)
 	require.Len(t, data, 2)
 	first := data[0].(map[string]any)
 	require.Equal(t, float64(11), first["said"])
-	require.Equal(t, float64(3), first["stars"])
+	require.Equal(t, float64(3), first["level"])
 	require.Equal(t, "Bagus", first["note"])
 	require.Equal(t, float64(2), first["assessor_id"])
 	second := data[1].(map[string]any)
@@ -286,7 +342,7 @@ func TestAssessmentsListReturnsOnlyExistingRows(t *testing.T) {
 
 // TestSessionProgressScopesFASMembersToOwnGroups: the matrix filters members
 // through the facilitator's own group ids (single predicate, decision 24)
-// and computes starred/total/complete per topic.
+// and computes assessed/total/complete per topic.
 func TestSessionProgressScopesFASMembersToOwnGroups(t *testing.T) {
 	s, mock := newTestServer(t)
 	app := newTestApp(t, s)
@@ -324,9 +380,9 @@ func TestSessionProgressScopesFASMembersToOwnGroups(t *testing.T) {
 	tc := topics[0].(map[string]any)
 	require.Equal(t, float64(5), tc["stid"])
 	require.Equal(t, "Topik A", tc["topic"])
-	require.Equal(t, float64(1), tc["starred"])
+	require.Equal(t, float64(1), tc["assessed"])
 	require.Equal(t, float64(2), tc["total"])
-	require.Equal(t, false, tc["complete"], "1 of 2 starred → incomplete")
+	require.Equal(t, false, tc["complete"], "1 of 2 assessed → incomplete")
 }
 
 // TestSessionProgressFASForeignSessionIsNotFound: a facilitator outside the
@@ -405,7 +461,7 @@ func TestConsentDitolakWipeLeavesAssessmentNotes(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"probe"}).AddRow(1))
 	mock.ExpectQuery(q("a.assessor_id, a.updated_at")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"said", "stars", "note",
+		WillReturnRows(sqlmock.NewRows([]string{"said", "level", "note",
 			"assessor_id", "updated_at"}).
 			AddRow(11, 3, "Catatan bagus", int64(2), fixedTS))
 

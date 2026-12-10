@@ -171,7 +171,7 @@
 //
 // # Validation (validate.go)
 //
-//	validEmail, validPassword, normalizeWA, validAge, validStars, validNote,
+//	validEmail, validPassword, normalizeWA, validAge, validLevel, validNote,
 //	validBadgePair, validTimeRange — pure predicates per 05 §4 / 06 §1; all
 //	map to 200 VALIDATION at the handler. extFromDeclaredType is retired from
 //	the upload path (Pembaruan 2026-11-10 spec 09: storeImage names extensions

@@ -96,8 +96,8 @@ func validAge(age int, confirmed bool) bool {
 	return age >= 11 && age <= 15 && confirmed
 }
 
-// validStars: 1–4 (BB/MB/BSH/BSB).
-func validStars(n int) bool { return n >= 1 && n <= 4 }
+// validLevel: 0–3 (Belum/Mulai/Bisa/Mandiri). 0 is a real stored value.
+func validLevel(n int) bool { return n >= 0 && n <= 3 }
 
 // validNote: ≤2000 chars.
 func validNote(s string) bool { return len(s) <= maxNoteLen }

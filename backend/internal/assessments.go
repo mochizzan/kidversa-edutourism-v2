@@ -1,5 +1,5 @@
 // assessments.go — Assessment domain (F-09, FL-09) + readiness: the
-// per-activity star upsert behind prefix P, the assessment list, the
+// per-activity level upsert (0–3) behind prefix P, the assessment list, the
 // whole-session progress matrix, session-level readiness, and the exported
 // reportReadiness helper B3's P/readiness + report gates are built on.
 //
@@ -20,7 +20,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// MissingItem is one unstarred activity in the readiness payload
+// MissingItem is one unassessed activity in the readiness payload
 // (contracts: missing:[{said,name}]).
 type MissingItem struct {
 	Said int64  `json:"said"`
@@ -235,7 +235,7 @@ func (s *Server) readinessChild(ctx context.Context, school, sid, cid, stid int6
 	if !snap.wantBadges {
 		return complete, missing, false, false, nil
 	}
-	// Program completeness: every session topic fully starred.
+	// Program completeness: every session topic fully assessed.
 	programComplete := true
 	for topicID := range snap.badgeDefined {
 		if !topicComplete(snap.actIDs[topicID], present) {
@@ -249,7 +249,8 @@ func (s *Server) readinessChild(ctx context.Context, school, sid, cid, stid int6
 }
 
 // reportReadiness (B3 contract) computes the GET P/readiness shape:
-// complete ⇔ every activity of the topic carries a star; missing lists the
+// complete ⇔ every activity of the topic carries a saved level (0 included);
+// missing lists the
 // rest in sort order; badges are earned AND defined — the topic badge from
 // the session snapshot, the program badge live from programs (both derived,
 // never stored: F-09). school 0 (SA without X-School-ID) reads unscoped.
@@ -277,13 +278,13 @@ func (s *Server) RegisterAssessments(api fiber.Router) {
 }
 
 type assessmentReq struct {
-	Stars int    `json:"stars"`
+	Level int    `json:"level"`
 	Note  string `json:"note"`
 }
 
 type assessmentJSON struct {
 	Said       int64   `json:"said"`
-	Stars      int     `json:"stars"`
+	Level      int     `json:"level"`
 	Note       *string `json:"note"`
 	AssessorID *int64  `json:"assessor_id"`
 	UpdatedAt  string  `json:"updated_at"`
@@ -353,7 +354,7 @@ func (s *Server) handleAssessmentPut(c fiber.Ctx) error {
 	if !bindBody(c, &req) {
 		return nil
 	}
-	if !validStars(req.Stars) || !validNote(req.Note) {
+	if !validLevel(req.Level) || !validNote(req.Note) {
 		return fail(c, CodeValidation, MsgValidation)
 	}
 
@@ -458,13 +459,13 @@ func (s *Server) handleAssessmentPut(c fiber.Ctx) error {
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO assessments
-		 (session_id, session_activity_id, child_id, school_id, stars, note,
+		 (session_id, session_activity_id, child_id, school_id, level, note,
 		  activity_name_snap, child_name_snap, assessor_id)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON DUPLICATE KEY UPDATE
-		   stars = VALUES(stars), note = VALUES(note),
+		   level = VALUES(level), note = VALUES(note),
 		   assessor_id = VALUES(assessor_id), updated_at = CURRENT_TIMESTAMP`,
-		sid, said, cid, school, req.Stars, note,
+		sid, said, cid, school, req.Level, note,
 		activityName, childName, u.ID); err != nil {
 		return failDB(c, err)
 	}
@@ -503,7 +504,7 @@ func (s *Server) handleAssessmentPut(c fiber.Ctx) error {
 	}
 
 	out := assessmentJSON{
-		Said: said, Stars: req.Stars, UpdatedAt: fmtTS(updatedAt),
+		Said: said, Level: req.Level, UpdatedAt: fmtTS(updatedAt),
 	}
 	if req.Note != "" {
 		out.Note = &req.Note
@@ -525,7 +526,7 @@ func (s *Server) handleAssessmentsList(c fiber.Ctx) error {
 	tcond, targs := schoolCond(school, "a.school_id")
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT a.session_activity_id, a.stars, a.note, a.assessor_id, a.updated_at
+		`SELECT a.session_activity_id, a.level, a.note, a.assessor_id, a.updated_at
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 WHERE a.session_id = ? AND a.child_id = ? AND sa.session_topic_id = ?`+tcond+
@@ -543,7 +544,7 @@ func (s *Server) handleAssessmentsList(c fiber.Ctx) error {
 			assessor sql.NullInt64
 			updated  time.Time
 		)
-		if err := rows.Scan(&item.Said, &item.Stars, &note, &assessor, &updated); err != nil {
+		if err := rows.Scan(&item.Said, &item.Level, &note, &assessor, &updated); err != nil {
 			return failDB(c, err)
 		}
 		item.Note = fromNull(note)
@@ -566,7 +567,7 @@ func (s *Server) handleAssessmentsList(c fiber.Ctx) error {
 type progressTopic struct {
 	Stid     int64  `json:"stid"`
 	Topic    string `json:"topic"`
-	Starred  int    `json:"starred"`
+	Assessed int    `json:"assessed"`
 	Total    int    `json:"total"`
 	Complete bool   `json:"complete"`
 }
@@ -702,17 +703,17 @@ func (s *Server) handleSessionProgress(c fiber.Ctx) error {
 	}
 	mRows.Close()
 
-	// Starred counts per (child, topic).
-	starQ := `SELECT a.child_id, sa.session_topic_id, COUNT(*)
+	// Assessed counts per (child, topic): any saved level, including 0.
+	assessedQ := `SELECT a.child_id, sa.session_topic_id, COUNT(*)
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 WHERE a.session_id = ?` + acond + ` GROUP BY a.child_id, sa.session_topic_id`
-	sRows, err := s.db.QueryContext(ctx, starQ, append([]any{sid}, aargs...)...)
+	sRows, err := s.db.QueryContext(ctx, assessedQ, append([]any{sid}, aargs...)...)
 	if err != nil {
 		return failDB(c, err)
 	}
 	type ct struct{ child, stid int64 }
-	starred := map[ct]int{}
+	assessed := map[ct]int{}
 	for sRows.Next() {
 		var ch, stid int64
 		var n int
@@ -720,7 +721,7 @@ func (s *Server) handleSessionProgress(c fiber.Ctx) error {
 			sRows.Close()
 			return failDB(c, err)
 		}
-		starred[ct{ch, stid}] = n
+		assessed[ct{ch, stid}] = n
 	}
 	if err := sRows.Err(); err != nil {
 		sRows.Close()
@@ -732,8 +733,8 @@ func (s *Server) handleSessionProgress(c fiber.Ctx) error {
 		children[i].Topics = make([]progressTopic, len(topics))
 		for j, t := range topics {
 			row := t
-			row.Starred = starred[ct{children[i].ChildID, t.Stid}]
-			row.Complete = row.Starred >= row.Total && row.Total > 0
+			row.Assessed = assessed[ct{children[i].ChildID, t.Stid}]
+			row.Complete = row.Assessed >= row.Total && row.Total > 0
 			children[i].Topics[j] = row
 		}
 	}

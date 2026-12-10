@@ -76,7 +76,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		h := assessmentFASHeaders(t, s, mock)
 		res := jsonReq(t, app, "PUT",
 			"/api/sessions/abc/topics/5/children/30/activities/11",
-			map[string]any{"stars": 3}, h)
+			map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("malformed topic id is not found before any sql", func(t *testing.T) {
@@ -85,7 +85,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		h := assessmentFASHeaders(t, s, mock)
 		res := jsonReq(t, app, "PUT",
 			"/api/sessions/2/topics/abc/children/30/activities/11",
-			map[string]any{"stars": 3}, h)
+			map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("malformed child id is not found before any sql", func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		h := assessmentFASHeaders(t, s, mock)
 		res := jsonReq(t, app, "PUT",
 			"/api/sessions/2/topics/5/children/abc/activities/11",
-			map[string]any{"stars": 3}, h)
+			map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("malformed activity id is not found before any sql", func(t *testing.T) {
@@ -103,7 +103,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		h := assessmentFASHeaders(t, s, mock)
 		res := jsonReq(t, app, "PUT",
 			"/api/sessions/2/topics/5/children/30/activities/abc",
-			map[string]any{"stars": 3}, h)
+			map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("SA is forbidden on evaluate (handler guard, route allows SA)", func(t *testing.T) {
@@ -114,14 +114,14 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
 		h := bearer(mintAccess(t, s, saUserRow()))
 		h["X-School-ID"] = "1"
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeForbiddenRole)
 	})
 	t.Run("malformed json body is validation before any sql", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := assessmentFASHeaders(t, s, mock)
-		res := doReq(t, app, "PUT", caxPutPath, `{"stars":`, h)
+		res := doReq(t, app, "PUT", caxPutPath, `{"level":`, h)
 		requireErrEnvelope(t, res, CodeValidation)
 	})
 	t.Run("membership read failure is db unavailable", func(t *testing.T) {
@@ -130,7 +130,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		h := assessmentFASHeaders(t, s, mock)
 		mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM session_members WHERE session_id = ? AND child_id = ?)")).
 			WithArgs(int64(2), int64(30)).WillReturnError(errors.New("connection refused"))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("unknown session is not found", func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		caxExpectFASOwner(mock)
 		mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
 			WithArgs(int64(2), int64(1)).WillReturnError(sql.ErrNoRows)
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("status read failure is db unavailable", func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		caxExpectFASOwner(mock)
 		mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
 			WithArgs(int64(2), int64(1)).WillReturnError(errors.New("connection refused"))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("unlinked activity is not found", func(t *testing.T) {
@@ -171,7 +171,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 		mock.ExpectQuery(q("SELECT sa.activity_name_snap FROM session_activities sa")).
 			WithArgs(int64(11), int64(5), int64(2), int64(1)).WillReturnError(sql.ErrNoRows)
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("linkage read failure is db unavailable", func(t *testing.T) {
@@ -186,7 +186,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 		mock.ExpectQuery(q("SELECT sa.activity_name_snap FROM session_activities sa")).
 			WithArgs(int64(11), int64(5), int64(2), int64(1)).WillReturnError(errors.New("connection refused"))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("vanishing child row is not found", func(t *testing.T) {
@@ -204,7 +204,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap"}).AddRow("Aktivitas A"))
 		mock.ExpectQuery(q("SELECT name, is_active FROM children WHERE id = ? AND school_id = ?")).
 			WithArgs(int64(30), int64(1)).WillReturnError(sql.ErrNoRows)
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("child read failure is db unavailable", func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap"}).AddRow("Aktivitas A"))
 		mock.ExpectQuery(q("SELECT name, is_active FROM children WHERE id = ? AND school_id = ?")).
 			WithArgs(int64(30), int64(1)).WillReturnError(errors.New("connection refused"))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("member without a group row is not found", func(t *testing.T) {
@@ -243,7 +243,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active"}).AddRow("Ayu", true))
 		mock.ExpectQuery(q("SELECT g.facilitator_id FROM session_members sm")).
 			WithArgs(int64(2), int64(30)).WillReturnError(sql.ErrNoRows)
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeNotFound)
 	})
 	t.Run("owner read failure is db unavailable", func(t *testing.T) {
@@ -264,7 +264,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active"}).AddRow("Ayu", true))
 		mock.ExpectQuery(q("SELECT g.facilitator_id FROM session_members sm")).
 			WithArgs(int64(2), int64(30)).WillReturnError(errors.New("connection refused"))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("owner active check failure is db unavailable", func(t *testing.T) {
@@ -288,7 +288,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"facilitator_id"}).AddRow(3))
 		mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM users")).
 			WithArgs(int64(3), int64(1)).WillReturnError(errors.New("connection refused"))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("inactive group owner blocks for everyone", func(t *testing.T) {
@@ -313,7 +313,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		mock.ExpectQuery(q("SELECT EXISTS(SELECT 1 FROM users")).
 			WithArgs(int64(3), int64(1)).
 			WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(0))
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeGroupNoFacilitator)
 	})
 	t.Run("upsert failure is db unavailable", func(t *testing.T) {
@@ -328,7 +328,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 				"Aktivitas A", "Ayu", int64(3)).
 			WillReturnError(errors.New("connection refused"))
 		mock.ExpectRollback()
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 	t.Run("updated_at re-read failure is db unavailable", func(t *testing.T) {
@@ -345,7 +345,7 @@ func TestCaxAssessmentPutErrorBranches(t *testing.T) {
 		mock.ExpectQuery(q("SELECT updated_at FROM assessments")).
 			WithArgs(int64(11), int64(30)).WillReturnError(errors.New("connection refused"))
 		mock.ExpectRollback()
-		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+		res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
 }
@@ -367,10 +367,10 @@ func TestCaxAssessmentPutReadinessFailureKeepsSuccess(t *testing.T) {
 	mock.ExpectQuery(q("FROM session_activities sa WHERE sa.session_id = ?")).
 		WithArgs(int64(2), int64(1)).WillReturnError(errors.New("connection refused"))
 
-	res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+	res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 	data := requireDataEnvelope(t, res).(map[string]any)
 	require.Equal(t, float64(11), data["said"])
-	require.Equal(t, float64(3), data["stars"])
+	require.Equal(t, float64(3), data["level"])
 	require.Equal(t, float64(3), data["assessor_id"], "FASILITATOR caller")
 	require.Equal(t, "2026-01-02T03:04:05Z", data["updated_at"])
 
@@ -394,7 +394,7 @@ func TestCaxAssessmentPutStatusRaceRollsBack(t *testing.T) {
 			mock.ExpectBegin()
 			caxExpectStatusLockTx(mock, raced) // the rival transition won the lock
 			mock.ExpectRollback()
-			res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"stars": 3}, h)
+			res := jsonReq(t, app, "PUT", caxPutPath, map[string]any{"level": 3}, h)
 			requireErrEnvelope(t, res, CodeSessionLocked)
 		})
 	}
@@ -446,7 +446,7 @@ func TestCaxAssessmentsListErrorBranches(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"probe"}).AddRow(1))
 		mock.ExpectQuery(q("a.assessor_id, a.updated_at")).
 			WithArgs(int64(2), int64(30), int64(5), int64(1)).
-			WillReturnRows(sqlmock.NewRows([]string{"said", "stars", "note", "assessor_id", "updated_at"}).
+			WillReturnRows(sqlmock.NewRows([]string{"said", "level", "note", "assessor_id", "updated_at"}).
 				AddRow("not-an-id", 3, nil, nil, fixedTS))
 		res := doReq(t, app, "GET", listPath, "", h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
@@ -462,7 +462,7 @@ func TestCaxAssessmentsListErrorBranches(t *testing.T) {
 		mock.ExpectQuery(q("SELECT 1 FROM session_topics WHERE id = ? AND session_id = ?")).
 			WithArgs(int64(5), int64(2), int64(1)).
 			WillReturnRows(sqlmock.NewRows([]string{"probe"}).AddRow(1))
-		rows := sqlmock.NewRows([]string{"said", "stars", "note", "assessor_id", "updated_at"}).
+		rows := sqlmock.NewRows([]string{"said", "level", "note", "assessor_id", "updated_at"}).
 			AddRow(11, 3, nil, nil, fixedTS).
 			RowError(0, errors.New("connection refused"))
 		mock.ExpectQuery(q("a.assessor_id, a.updated_at")).
@@ -477,7 +477,7 @@ func TestCaxAssessmentsListErrorBranches(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestCaxSessionProgressAdminMatrix: the ADMIN path (ownGroups nil → plain
-// member query) computes starred/total/complete per topic; totals rows for
+// member query) computes assessed/total/complete per topic; totals rows for
 // unknown topics are ignored.
 func TestCaxSessionProgressAdminMatrix(t *testing.T) {
 	s, mock := newTestServer(t)
@@ -513,13 +513,13 @@ func TestCaxSessionProgressAdminMatrix(t *testing.T) {
 	require.Len(t, topics, 2)
 	first := topics[0].(map[string]any)
 	require.Equal(t, "Topik A", first["topic"])
-	require.Equal(t, float64(2), first["starred"])
+	require.Equal(t, float64(2), first["assessed"])
 	require.Equal(t, float64(2), first["total"])
-	require.Equal(t, true, first["complete"], "2 of 2 starred → complete")
+	require.Equal(t, true, first["complete"], "2 of 2 assessed → complete")
 	second := topics[1].(map[string]any)
 	require.Equal(t, "Topik B", second["topic"])
-	require.Equal(t, float64(0), second["starred"])
-	require.Equal(t, false, second["complete"], "0 of 1 starred → incomplete")
+	require.Equal(t, float64(0), second["assessed"])
+	require.Equal(t, false, second["complete"], "0 of 1 assessed → incomplete")
 }
 
 // TestCaxSessionProgressGates: malformed id, unknown session, status-read
@@ -688,7 +688,7 @@ func TestCaxSessionProgressDBErrors(t *testing.T) {
 		res := doReq(t, app, "GET", "/api/sessions/2/progress", "", h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
-	t.Run("star query failure is db unavailable", func(t *testing.T) {
+	t.Run("assessed count query failure is db unavailable", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := auth(t, s, mock)
@@ -700,7 +700,7 @@ func TestCaxSessionProgressDBErrors(t *testing.T) {
 		res := doReq(t, app, "GET", "/api/sessions/2/progress", "", h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
-	t.Run("star scan failure is db unavailable", func(t *testing.T) {
+	t.Run("assessed count scan failure is db unavailable", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := auth(t, s, mock)
@@ -713,7 +713,7 @@ func TestCaxSessionProgressDBErrors(t *testing.T) {
 		res := doReq(t, app, "GET", "/api/sessions/2/progress", "", h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
 	})
-	t.Run("star iteration failure is db unavailable", func(t *testing.T) {
+	t.Run("assessed count iteration failure is db unavailable", func(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := auth(t, s, mock)
@@ -893,7 +893,7 @@ func TestCaxSessionReadinessGates(t *testing.T) {
 	})
 }
 
-// TestCaxSessionReadinessIncompleteBlocksProgramBadge: one unstarred
+// TestCaxSessionReadinessIncompleteBlocksProgramBadge: one unassessed
 // activity → incomplete with the exact {said,name} gap, and a second
 // incomplete topic blocks the program badge even though the program badge
 // itself is defined.
@@ -927,7 +927,7 @@ func TestCaxSessionReadinessIncompleteBlocksProgramBadge(t *testing.T) {
 	require.Equal(t, false, badges["program"], "another topic's gap blocks the program badge")
 }
 
-// TestCaxSessionReadinessCompleteEarnsBothBadges: a fully starred topic with
+// TestCaxSessionReadinessCompleteEarnsBothBadges: a fully assessed topic with
 // defined badges on both levels answers complete with an empty gap list.
 func TestCaxSessionReadinessCompleteEarnsBothBadges(t *testing.T) {
 	s, mock := newTestServer(t)

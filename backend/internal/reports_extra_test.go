@@ -126,7 +126,7 @@ func rpxGeminiOK(s *Server, text string) {
 }
 
 // ---------------------------------------------------------------------------
-// Pure functions: resolveSendTarget + starLabel
+// Pure functions: resolveSendTarget + levelLabel
 // ---------------------------------------------------------------------------
 
 // TestRpxResolveSendTargetMatrix: default = mother's WA; a supplied `to`
@@ -161,15 +161,15 @@ func TestRpxResolveSendTargetMatrix(t *testing.T) {
 	require.Empty(t, to)
 }
 
-// TestRpxStarLabelScale: the 1..4 star scale maps to the prompt's
-// BB/MB/BSH/BSB labels; out-of-range falls into the BSB default.
-func TestRpxStarLabelScale(t *testing.T) {
-	require.Equal(t, "BB", starLabel(1))
-	require.Equal(t, "MB", starLabel(2))
-	require.Equal(t, "BSH", starLabel(3))
-	require.Equal(t, "BSB", starLabel(4))
-	require.Equal(t, "BSB", starLabel(0))
-	require.Equal(t, "BSB", starLabel(9))
+// TestRpxLevelLabelScale: the explicit 0..3 level maps to the prompt's
+// Belum/Mulai/Bisa/Mandiri labels; out-of-range falls into the Belum default.
+func TestRpxLevelLabelScale(t *testing.T) {
+	require.Equal(t, "Belum", levelLabel(0))
+	require.Equal(t, "Mulai", levelLabel(1))
+	require.Equal(t, "Bisa", levelLabel(2))
+	require.Equal(t, "Mandiri", levelLabel(3))
+	require.Equal(t, "Belum", levelLabel(9))
+	require.Equal(t, "Belum", levelLabel(-1))
 }
 
 // ---------------------------------------------------------------------------
@@ -418,7 +418,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 		WillReturnError(errors.New("connection reset"))
 	requireErrEnvelope(t, doReq(t, app, "GET", getPath, "", h), CodeDBUnavailable)
 
-	// Outcomes scan failure (stars not numeric) → DB_UNAVAILABLE.
+	// Outcomes scan failure (level not numeric) → DB_UNAVAILABLE.
 	rpxReportGetPrefix(mock)
 	rpxExpectSessionSnapshot(mock)
 	rpxExpectTopicSnapshot(mock, nil, nil)
@@ -433,7 +433,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}).
+			"indicator_snap", "level", "note"}).
 			AddRow(11, "Aktivitas A", nil, "not-a-number", nil))
 	requireErrEnvelope(t, doReq(t, app, "GET", getPath, "", h), CodeDBUnavailable)
 
@@ -452,7 +452,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}).
+			"indicator_snap", "level", "note"}).
 			AddRow(11, "Aktivitas A", nil, 4, nil).RowError(0, errors.New("iter boom")))
 	requireErrEnvelope(t, doReq(t, app, "GET", getPath, "", h), CodeDBUnavailable)
 
@@ -471,7 +471,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}))
+			"indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).WillReturnError(errors.New("connection reset"))
 	requireErrEnvelope(t, doReq(t, app, "GET", getPath, "", h), CodeDBUnavailable)
@@ -491,7 +491,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}))
+			"indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}).
@@ -513,7 +513,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}))
+			"indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}).
@@ -535,7 +535,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}))
+			"indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}))
@@ -559,7 +559,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}))
+			"indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}))
@@ -584,7 +584,7 @@ func TestRpxReportGetBuilderErrorBranches(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}))
+			"indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}))
@@ -626,8 +626,8 @@ func TestRpxReportGetAttestationFallbackRenders(t *testing.T) {
 	mock.ExpectQuery(q("SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id", "activity_name_snap",
-			"indicator_snap", "stars", "note"}).
-			AddRow(11, "Aktivitas A", "Menulis nama", 4, "Mandiri"))
+			"indicator_snap", "level", "note"}).
+			AddRow(11, "Aktivitas A", "Menulis nama", 3, "Mandiri"))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id", "mission_name_snap"}).
@@ -658,7 +658,7 @@ func TestRpxReportGetAttestationFallbackRenders(t *testing.T) {
 	outcomes := data["outcomes"].([]any)
 	require.Len(t, outcomes, 1)
 	first := outcomes[0].(map[string]any)
-	require.Equal(t, float64(4), first["stars"])
+	require.Equal(t, float64(3), first["level"])
 	require.Equal(t, "Menulis nama", first["indicator"])
 	missions := data["missions"].([]any)
 	require.Len(t, missions, 1)
@@ -1134,7 +1134,7 @@ func TestRpxNarrativePostSuccessStoresAndPublishes(t *testing.T) {
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("FINISHED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 4, "Mandiri"))
 	mock.ExpectBegin()
 	caxExpectStatusLockTx(mock, "FINISHED")
@@ -1232,7 +1232,7 @@ func TestRpxNarrativePostFailureBranches(t *testing.T) {
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 3, nil))
 	s.http = &http.Client{Transport: blockedTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
@@ -1256,7 +1256,7 @@ func TestRpxNarrativePostFailureBranches(t *testing.T) {
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 3, nil))
 	mock.ExpectBegin()
 	caxExpectStatusLockTx(mock, "OPENED")
@@ -1302,7 +1302,7 @@ func TestRpxNarrativePostStatusRaceRollsBack(t *testing.T) {
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 3, nil))
 	mock.ExpectBegin()
 	caxExpectStatusLockTx(mock, "DRAFT") // non-writable at lock time
@@ -2630,7 +2630,7 @@ func TestRpxNarrativePostLookupFailures(t *testing.T) {
 	statusOK()
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", "not-a-number", nil))
 	rpxExpectIdemRelease(mock, route, "rpx-narr-post-3")
 	res = jsonReq(t, app, "POST", narrativePostPath, map[string]any{}, h)
@@ -2643,7 +2643,7 @@ func TestRpxNarrativePostLookupFailures(t *testing.T) {
 	statusOK()
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 3, nil).RowError(0, errors.New("iter boom")))
 	rpxExpectIdemRelease(mock, route, "rpx-narr-post-3")
 	res = jsonReq(t, app, "POST", narrativePostPath, map[string]any{}, h)

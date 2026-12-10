@@ -16,7 +16,7 @@
 //     assessment's own activity timestamp); `all` = no window.
 //   - topics[] aggregates across the session snapshot joins: total = every
 //     session_activity instance of that master topic in the school,
-//     assessed/avg_stars = windowed assessments only (0-assessed topics
+//     assessed/avg_level = windowed assessments only (0-assessed topics
 //     stay listed with 0).
 //   - facilitators[] LEFT JOINs users; a deleted assessor renders as "#id".
 //     Rows with NULL assessor_id are excluded (no identity to attribute).
@@ -216,26 +216,26 @@ func (s *Server) handleDashboardAnalytics(c fiber.Ctx) error {
 	ctx, cancel := dbCtx(c)
 	defer cancel()
 
-	// Star distribution: rows 1..4 always present (0-filled).
+	// Level distribution: rows 0..3 always present (0-filled).
 	dist := make([]fiber.Map, 0, 4)
-	for i := 1; i <= 4; i++ {
-		dist = append(dist, fiber.Map{"stars": i, "count": int64(0)})
+	for i := 0; i <= 3; i++ {
+		dist = append(dist, fiber.Map{"level": i, "count": int64(0)})
 	}
 	dRows, err := s.db.QueryContext(ctx,
-		`SELECT stars, COUNT(*) FROM assessments a
-		 WHERE a.school_id = ?`+win+` GROUP BY stars`, school)
+		`SELECT level, COUNT(*) FROM assessments a
+		 WHERE a.school_id = ?`+win+` GROUP BY level`, school)
 	if err != nil {
 		return failDB(c, err)
 	}
 	for dRows.Next() {
-		var stars int
+		var level int
 		var count int64
-		if err := dRows.Scan(&stars, &count); err != nil {
+		if err := dRows.Scan(&level, &count); err != nil {
 			dRows.Close()
 			return failDB(c, err)
 		}
-		if stars >= 1 && stars <= 4 {
-			dist[stars-1]["count"] = count
+		if level >= 0 && level <= 3 {
+			dist[level]["count"] = count
 		}
 	}
 	if err := dRows.Err(); err != nil {
@@ -275,7 +275,7 @@ func (s *Server) handleDashboardAnalytics(c fiber.Ctx) error {
 	}
 	tRows.Close()
 	wRows, err := s.db.QueryContext(ctx,
-		`SELECT st.topic_id, COUNT(*), COALESCE(AVG(a.stars), 0)
+		`SELECT st.topic_id, COUNT(*), COALESCE(AVG(a.level), 0)
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 JOIN session_topics st ON st.id = sa.session_topic_id
@@ -307,7 +307,7 @@ func (s *Server) handleDashboardAnalytics(c fiber.Ctx) error {
 			"name":      t.name,
 			"assessed":  t.assessed,
 			"total":     t.total,
-			"avg_stars": math.Round(t.avg*10) / 10,
+			"avg_level": math.Round(t.avg*10) / 10,
 		})
 	}
 
@@ -364,7 +364,7 @@ func (s *Server) handleDashboardAnalytics(c fiber.Ctx) error {
 
 	return ok(c, fiber.Map{
 		"period":            q.Period,
-		"star_distribution": dist,
+		"level_distribution": dist,
 		"topics":            topics,
 		"sessions":          sessions,
 		"facilitators":      facilitators,

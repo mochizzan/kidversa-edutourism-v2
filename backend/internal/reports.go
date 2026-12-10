@@ -121,7 +121,7 @@ type reportOutcome struct {
 	Said      int64   `json:"said"`
 	Name      string  `json:"activity_name"`
 	Indicator *string `json:"indicator"`
-	Stars     int     `json:"stars"`
+	Level     int     `json:"level"`
 	Note      *string `json:"note"`
 }
 
@@ -311,7 +311,7 @@ func (s *Server) buildReportData(ctx context.Context, school, sid, stid, cid int
 	aCond, aArgs := schoolCond(school, "a.school_id")
 	oRows, err := s.db.QueryContext(ctx,
 		`SELECT a.session_activity_id, a.activity_name_snap, sa.indicator_snap,
-		        a.stars, a.note
+		        a.level, a.note
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 WHERE a.session_id = ? AND a.child_id = ? AND sa.session_topic_id = ?`+aCond+
@@ -326,7 +326,7 @@ func (s *Server) buildReportData(ctx context.Context, school, sid, stid, cid int
 			indicator sql.NullString
 			note      sql.NullString
 		)
-		if err := oRows.Scan(&o.Said, &o.Name, &indicator, &o.Stars, &note); err != nil {
+		if err := oRows.Scan(&o.Said, &o.Name, &indicator, &o.Level, &note); err != nil {
 			oRows.Close()
 			return nil, err
 		}
@@ -771,17 +771,20 @@ func (s *Server) readNarrative(ctx context.Context, sid, stid, cid int64) *narra
 	return &n
 }
 
-// starLabel maps 1..4 to the BB/MB/BSH/BSB labels of prompts/narrative/system.md.
-func starLabel(stars int) string {
-	switch stars {
+// levelLabel maps the explicit 0..3 level to the Indonesian short labels of
+// prompts/narrative/user.md. Invalid/out-of-range values fall back to Belum.
+func levelLabel(level int) string {
+	switch level {
+	case 0:
+		return "Belum"
 	case 1:
-		return "BB"
+		return "Mulai"
 	case 2:
-		return "MB"
+		return "Bisa"
 	case 3:
-		return "BSH"
+		return "Mandiri"
 	default:
-		return "BSB"
+		return "Belum"
 	}
 }
 
@@ -900,11 +903,11 @@ func (s *Server) gatherNarrativeContext(ctx context.Context, school, sid, stid, 
 	}
 
 	// Assessment block (empty → NOTHING_TO_NARRATE). Every line spells out
-	// the activity, star count, derived level label and facilitator note so
-	// the model cannot confuse "3/4" with a letter grade.
+	// the activity, its 0–3 level label and the facilitator note so the model
+	// reads a qualitative level, never a numeric score.
 	aTCond, aTArgs := schoolCond(school, "a.school_id")
 	aRows, err := s.db.QueryContext(ctx,
-		`SELECT sa.activity_name_snap, a.stars, a.note
+		`SELECT sa.activity_name_snap, a.level, a.note
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 WHERE a.session_id = ? AND a.child_id = ? AND sa.session_topic_id = ?`+
@@ -916,9 +919,9 @@ func (s *Server) gatherNarrativeContext(ctx context.Context, school, sid, stid, 
 	var lines []string
 	for aRows.Next() {
 		var name string
-		var stars int
+		var level int
 		var note sql.NullString
-		if err := aRows.Scan(&name, &stars, &note); err != nil {
+		if err := aRows.Scan(&name, &level, &note); err != nil {
 			aRows.Close()
 			return nil, "", "", err
 		}
@@ -926,8 +929,8 @@ func (s *Server) gatherNarrativeContext(ctx context.Context, school, sid, stid, 
 		if note.Valid && strings.TrimSpace(note.String) != "" {
 			n = strings.ReplaceAll(strings.TrimSpace(note.String), "\n", " ")
 		}
-		lines = append(lines, "- Kegiatan: "+name+" | Bintang: "+strconv.Itoa(stars)+
-			"/4 | Tingkat: "+starLabel(stars)+" | Catatan fasilitator: "+n)
+		lines = append(lines, "- Kegiatan: "+name+" | Tingkat: "+levelLabel(level)+
+			" | Catatan fasilitator: "+n)
 	}
 	if err := aRows.Err(); err != nil {
 		aRows.Close()
@@ -2236,7 +2239,7 @@ func (s *Server) handleSessionReports(c fiber.Ctx) error {
 	}
 	mRows.Close()
 
-	// Starred set (child, said).
+	// Assessed set (child, said): any saved level, including 0.
 	type ct struct{ child, said int64 }
 	assessed := map[ct]bool{}
 	aRows, err := s.db.QueryContext(ctx,

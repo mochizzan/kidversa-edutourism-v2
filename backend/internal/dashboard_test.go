@@ -74,10 +74,10 @@ func TestDashboardOverviewAggregatesShape(t *testing.T) {
 // expectDashboardAnalytics wires the four analytics queries with an explicit
 // window fragment so the SQL itself pins the period (7d vs all).
 func expectDashboardAnalytics(mock sqlmock.Sqlmock, school int64, winFrag string) {
-	mock.ExpectQuery(q("WHERE a.school_id = ?" + winFrag + " GROUP BY stars")).
+	mock.ExpectQuery(q("WHERE a.school_id = ?" + winFrag + " GROUP BY level")).
 		WithArgs(school).
-		WillReturnRows(sqlmock.NewRows([]string{"stars", "count"}).
-			AddRow(1, 2).AddRow(3, 5).AddRow(5, 9)) // 5 is out of range → ignored
+		WillReturnRows(sqlmock.NewRows([]string{"level", "count"}).
+			AddRow(0, 2).AddRow(2, 5).AddRow(5, 9)) // 5 is out of range → ignored
 	mock.ExpectQuery(q("SELECT st.topic_id, MAX(st.topic_name_snap), COUNT(sa.id)")).
 		WithArgs(school).
 		WillReturnRows(sqlmock.NewRows([]string{"topic_id", "name", "total"}).
@@ -114,10 +114,10 @@ func TestDashboardAnalyticsDefaultsToSevenDays(t *testing.T) {
 	data := requireDataEnvelope(t, res).(map[string]any)
 	require.Equal(t, "7d", data["period"])
 
-	dist := data["star_distribution"].([]any)
-	require.Len(t, dist, 4, "rows 1..4 always present, 0-filled")
+	dist := data["level_distribution"].([]any)
+	require.Len(t, dist, 4, "rows 0..3 always present, 0-filled")
 	third := dist[2].(map[string]any)
-	require.Equal(t, float64(3), third["stars"])
+	require.Equal(t, float64(2), third["level"])
 	require.Equal(t, float64(5), third["count"])
 	require.Equal(t, float64(0), dist[1].(map[string]any)["count"])
 	require.Equal(t, float64(0), dist[3].(map[string]any)["count"])
@@ -129,7 +129,7 @@ func TestDashboardAnalyticsDefaultsToSevenDays(t *testing.T) {
 	require.Equal(t, "Topik A", tc["name"])
 	require.Equal(t, float64(8), tc["assessed"])
 	require.Equal(t, float64(12), tc["total"])
-	require.Equal(t, 3.6, tc["avg_stars"])
+	require.Equal(t, 3.6, tc["avg_level"])
 
 	sessions := data["sessions"].([]any)
 	require.Len(t, sessions, 1)
@@ -167,7 +167,7 @@ func TestDashboardAnalyticsAllPeriodHasNoWindow(t *testing.T) {
 	res := doReq(t, app, "GET", "/api/dashboard/analytics?period=all", "", h)
 	data := requireDataEnvelope(t, res).(map[string]any)
 	require.Equal(t, "all", data["period"])
-	require.Len(t, data["star_distribution"].([]any), 4)
+	require.Len(t, data["level_distribution"].([]any), 4)
 	require.Len(t, data["facilitators"].([]any), 2)
 }
 

@@ -123,13 +123,13 @@ func TestMasMissionSelectionPromptVars(t *testing.T) {
 	}
 	nctx := &missionSelectionContext{
 		ChildName: "Ayu", ChildAge: 8, ProgramName: "Program A", TopicName: "Topik A",
-		Assessments: "- Kegiatan: Menggambar Peta | Bintang: 3/4 | Tingkat: BSH | Catatan fasilitator: -",
+		Assessments: "- Kegiatan: Menggambar Peta | Tingkat: Bisa | Catatan fasilitator: -",
 	}
 	bank := "- ID: 11 | Nama: Misi Satu\n- ID: 12 | Nama: Misi Dua"
 	prompt := s.missionSelectionPrompt(nctx, bank)
 	for _, want := range []string{
 		"Anak Ayu 8", "program Program A", "topik Topik A",
-		"Kegiatan: Menggambar Peta", "Bintang: 3/4", "Tingkat: BSH", "Catatan fasilitator: -",
+		"Kegiatan: Menggambar Peta", "Tingkat: Bisa", "Catatan fasilitator: -",
 		"- ID: 11 | Nama: Misi Satu", "- ID: 12 | Nama: Misi Dua",
 	} {
 		require.Contains(t, prompt, want, "prompt is missing %q", want)
@@ -200,7 +200,7 @@ func masExpectGates(mock sqlmock.Sqlmock, key, status string, candidates bool) {
 			AddRow("Sesi A", fixedTS, "Topik A", "Program A", int64(4)))
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Menggambar Peta", 3, "Catatan bagus"))
 	bank := sqlmock.NewRows([]string{"id", "name"})
 	if candidates {
@@ -274,7 +274,7 @@ func TestMasSuggestSuccessAutoSavesAndReturnsExactShape(t *testing.T) {
 
 	// The rendered prompt carried every var and the candidate ids/names.
 	for _, want := range []string{
-		"Ayu", "8", "Program A", "Topik A", "Menggambar Peta", "3/4", "BSH",
+		"Ayu", "8", "Program A", "Topik A", "Menggambar Peta", "Bisa",
 		"Catatan bagus", "- ID: 11 | Nama: Misi Satu", "- ID: 12 | Nama: Misi Dua",
 		"- ID: 13 | Nama: Misi Tiga",
 	} {

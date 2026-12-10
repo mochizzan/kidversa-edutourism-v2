@@ -143,7 +143,8 @@ func TestInxMigrateAppliesPendingMigrationAndRecordsVersion(t *testing.T) {
 		InxMySQLStep{Match: "CREATE TABLE IF NOT EXISTS tenants"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename,
-		// 0005_mission_body_removal and 0006_session_logo are also pending.
+		// 0005_mission_body_removal, 0006_session_logo and 0007_assessment_level
+		// are also pending.
 		InxMySQLStep{Match: "ADD COLUMN photo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN impersonated_by"},
@@ -153,6 +154,8 @@ func TestInxMigrateAppliesPendingMigrationAndRecordsVersion(t *testing.T) {
 		InxMySQLStep{Match: "DROP COLUMN body"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN logo_path"},
+		InxMySQLStep{Match: "INSERT INTO migrations"},
+		InxMySQLStep{Match: "DROP CONSTRAINT chk_assessments_stars"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "RELEASE_LOCK", Resp: InxMyTable([]string{"r"}, []*string{new("1")})},
 	)
@@ -176,7 +179,8 @@ func TestInxMigrateSkipsAlreadyAppliedVersion(t *testing.T) {
 		InxMySQLStep{Match: "SELECT version FROM migrations",
 			Resp: InxMyTable([]string{"version"}, []*string{new("1")})},
 		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename,
-		// 0005_mission_body_removal and 0006_session_logo are still pending.
+		// 0005_mission_body_removal, 0006_session_logo and 0007_assessment_level
+		// are still pending.
 		InxMySQLStep{Match: "ADD COLUMN photo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN impersonated_by"},
@@ -187,6 +191,8 @@ func TestInxMigrateSkipsAlreadyAppliedVersion(t *testing.T) {
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN logo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
+		InxMySQLStep{Match: "DROP CONSTRAINT chk_assessments_stars"},
+		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "RELEASE_LOCK", Resp: InxMyTable([]string{"r"}, []*string{new("1")})},
 	)
 
@@ -194,8 +200,8 @@ func TestInxMigrateSkipsAlreadyAppliedVersion(t *testing.T) {
 	srv.RequireDone(t)
 	require.NotContains(t, srv.Log(), "CREATE TABLE IF NOT EXISTS tenants",
 		"an applied version must never be re-executed")
-	require.Equal(t, 5, strings.Count(strings.Join(srv.Log(), "\n"), "INSERT INTO migrations"),
-		"each pending migration (0002, 0003, 0004, 0005, 0006) records its version exactly once")
+	require.Equal(t, 6, strings.Count(strings.Join(srv.Log(), "\n"), "INSERT INTO migrations"),
+		"each pending migration (0002, 0003, 0004, 0005, 0006, 0007) records its version exactly once")
 }
 
 func TestInxMigrateLockFailures(t *testing.T) {
@@ -431,7 +437,8 @@ func TestInxMigrateReleaseLockFailureOnlyLogs(t *testing.T) {
 		InxMySQLStep{Match: "SELECT version FROM migrations",
 			Resp: InxMyTable([]string{"version"}, []*string{new("1")})},
 		// 0002_users_photo_path, 0003_admin_controls, 0004_school_rename,
-		// 0005_mission_body_removal and 0006_session_logo apply over 0001.
+		// 0005_mission_body_removal, 0006_session_logo and 0007_assessment_level
+		// apply over 0001.
 		InxMySQLStep{Match: "ADD COLUMN photo_path"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN impersonated_by"},
@@ -441,6 +448,8 @@ func TestInxMigrateReleaseLockFailureOnlyLogs(t *testing.T) {
 		InxMySQLStep{Match: "DROP COLUMN body"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "ADD COLUMN logo_path"},
+		InxMySQLStep{Match: "INSERT INTO migrations"},
+		InxMySQLStep{Match: "DROP CONSTRAINT chk_assessments_stars"},
 		InxMySQLStep{Match: "INSERT INTO migrations"},
 		InxMySQLStep{Match: "RELEASE_LOCK", Resp: InxMyErr(1105, "release died")},
 	)
@@ -1027,7 +1036,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 				`{"candidates":[{"content":{"parts":[{"text":"  Bima mulai berani berbicara.  "}]}}]}`), nil
 		})
 		text, err := s.generateNarrative("Bima <Anak>", 7, "Petualangan Sains",
-			"Matematika Tematik", "2026-01-02", "3 BSH - berani mencoba\n2 MB - perlu damping")
+			"Matematika Tematik", "2026-01-02", "2 Bisa - berani mencoba\n1 Mulai - perlu damping")
 		require.NoError(t, err)
 		require.Equal(t, "Bima mulai berani berbicara.", text,
 			"the narrative must be returned trimmed")
@@ -1043,7 +1052,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 			"{{SessionName}}", "Petualangan Sains",
 			"{{TopicName}}", "Matematika Tematik",
 			"{{SessionDate}}", "2026-01-02",
-			"{{Assessments}}", "3 BSH - berani mencoba\n2 MB - perlu damping",
+			"{{Assessments}}", "2 Bisa - berani mencoba\n1 Mulai - perlu damping",
 		).Replace(string(userRaw))
 		wantPrompt := strings.TrimSpace(string(sysRaw) + "\n\n" + wantUser)
 
@@ -1065,7 +1074,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 		answer(t, func(*http.Request) (*http.Response, error) {
 			return inxGeminiResponse(429, "quota exceeded"), nil
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.EqualError(t, err, "gemini http 429: quota exceeded")
 	})
 
@@ -1073,7 +1082,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 		answer(t, func(*http.Request) (*http.Response, error) {
 			return inxGeminiResponse(200, "{not json"), nil
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.ErrorContains(t, err, "invalid character",
 			"the raw JSON error must reach the caller (AI_FAILED upstream)")
 	})
@@ -1082,7 +1091,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 		answer(t, func(*http.Request) (*http.Response, error) {
 			return inxGeminiResponse(200, `{"promptFeedback":{"blockReason":"SAFETY"}}`), nil
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.EqualError(t, err, "gemini returned no candidates")
 	})
 
@@ -1090,7 +1099,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 		answer(t, func(*http.Request) (*http.Response, error) {
 			return inxGeminiResponse(200, `{"candidates":[{"content":{}}]}`), nil
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.EqualError(t, err, "gemini returned no candidates")
 	})
 
@@ -1099,7 +1108,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 			return inxGeminiResponse(200,
 				`{"candidates":[{"content":{"parts":[{"text":"   \n "}]}}]}`), nil
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.EqualError(t, err, "gemini returned empty text")
 	})
 
@@ -1108,7 +1117,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 		answer(t, func(*http.Request) (*http.Response, error) {
 			return nil, sentinel
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.ErrorIs(t, err, sentinel)
 	})
 
@@ -1121,7 +1130,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 				Body:       io.NopCloser(InxErrReader{Err: sentinel}),
 			}, nil
 		})
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.ErrorIs(t, err, sentinel)
 	})
 
@@ -1137,7 +1146,7 @@ func TestInxGenerateNarrative(t *testing.T) {
 		})
 		s.cfg.GeminiModel = "bad\nmodel"
 		defer func() { s.cfg.GeminiModel = "gemini-unit" }()
-		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 BSH")
+		_, err := s.generateNarrative("A", 5, "S", "T", "2026-01-02", "1 Mulai")
 		require.ErrorContains(t, err, "invalid control character")
 	})
 }

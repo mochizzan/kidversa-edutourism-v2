@@ -88,12 +88,12 @@ func TestValidationAge(t *testing.T) {
 	}
 }
 
-func TestValidationStarsAndNote(t *testing.T) {
-	for _, n := range []int{1, 2, 3, 4} {
-		require.Truef(t, validStars(n), "stars %d must be valid", n)
+func TestValidationLevelAndNote(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 3} {
+		require.Truef(t, validLevel(n), "level %d must be valid", n)
 	}
-	for _, n := range []int{0, 5, -1} {
-		require.Falsef(t, validStars(n), "stars %d must be invalid", n)
+	for _, n := range []int{-1, 4, 5} {
+		require.Falsef(t, validLevel(n), "level %d must be invalid", n)
 	}
 	require.True(t, validNote(strings.Repeat("x", 2000)))
 	require.False(t, validNote(strings.Repeat("x", 2001)))

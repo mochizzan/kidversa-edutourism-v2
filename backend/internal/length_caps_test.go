@@ -277,7 +277,7 @@ func TestLengthCapAssessmentNoteBoundary(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"session_activity_id"}).AddRow(11).AddRow(12))
 
 		res := jsonReq(t, app, "PUT", "/api/sessions/2/topics/5/children/30/activities/11",
-			map[string]any{"stars": 3, "note": note}, h)
+			map[string]any{"level": 3, "note": note}, h)
 		data := requireDataEnvelope(t, res).(map[string]any)
 		require.Len(t, data["note"].(string), 2000, "at-cap note persists in full")
 	})
@@ -288,7 +288,7 @@ func TestLengthCapAssessmentNoteBoundary(t *testing.T) {
 		h := assessmentFASHeaders(t, s, mock)
 
 		res := jsonReq(t, app, "PUT", "/api/sessions/2/topics/5/children/30/activities/11",
-			map[string]any{"stars": 3, "note": atCap(2001)}, h)
+			map[string]any{"level": 3, "note": atCap(2001)}, h)
 		requireErrEnvelope(t, res, CodeValidation)
 	})
 }

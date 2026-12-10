@@ -233,8 +233,8 @@ func TestReportDataCanonicalShape(t *testing.T) {
 	mock.ExpectQuery(q("a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id",
-			"activity_name_snap", "indicator_snap", "stars", "note"}).
-			AddRow(11, "Aktivitas Satu", "Indikator Satu", 4, "Catatan fasilitator"))
+			"activity_name_snap", "indicator_snap", "level", "note"}).
+			AddRow(11, "Aktivitas Satu", "Indikator Satu", 3, "Catatan fasilitator"))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id",
@@ -303,7 +303,7 @@ func TestReportDataCanonicalShape(t *testing.T) {
 	require.Equal(t, float64(11), out0["said"])
 	require.Equal(t, "Aktivitas Satu", out0["activity_name"])
 	require.Equal(t, "Indikator Satu", out0["indicator"])
-	require.Equal(t, float64(4), out0["stars"])
+	require.Equal(t, float64(3), out0["level"])
 	require.Equal(t, "Catatan fasilitator", out0["note"])
 	mis := data["missions"].([]any)
 	require.Len(t, mis, 1)
@@ -362,7 +362,7 @@ func TestReportDataCanonicalShape(t *testing.T) {
 	mock.ExpectQuery(q("a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id",
-			"activity_name_snap", "indicator_snap", "stars", "note"}))
+			"activity_name_snap", "indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id",
@@ -624,7 +624,7 @@ func TestPublicReportStaysOpenForInactiveChild(t *testing.T) {
 	mock.ExpectQuery(q("a.activity_name_snap, sa.indicator_snap")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"session_activity_id",
-			"activity_name_snap", "indicator_snap", "stars", "note"}))
+			"activity_name_snap", "indicator_snap", "level", "note"}))
 	mock.ExpectQuery(q("FROM report_missions")).
 		WithArgs(int64(2), int64(5), int64(30)).
 		WillReturnRows(sqlmock.NewRows([]string{"mission_id",

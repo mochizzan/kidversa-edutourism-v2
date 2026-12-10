@@ -3728,7 +3728,7 @@ func SpxCopyDefaultMaps(mock sqlmock.Sqlmock, dstSID int64) {
 func SpxCopyCategoriesEmpty(mock sqlmock.Sqlmock, srcSID, cid int64) {
 	mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 		WithArgs(srcSID, cid).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+		WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 	mock.ExpectQuery(q("FROM narratives n")).
 		WithArgs(srcSID, cid).
 		WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model", "generated_at"}))
@@ -3965,7 +3965,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 				AddRow("not-an-id", 3, nil))
 		mock.ExpectRollback()
 		SpxIdemRelease(mock, spxCopyRoute, key)
@@ -3980,7 +3980,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		key := "spx-copy-cat3"
 		setup(t, mock, key)
 		SpxCopyDefaultMaps(mock, 2)
-		rows := sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+		rows := sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 			AddRow(101, 3, nil).
 			RowError(0, SpxErr)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
@@ -4000,7 +4000,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 				AddRow(101, 3, nil))
 		mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).
 			WithArgs(int64(2), int64(30)).WillReturnError(SpxErr)
@@ -4019,7 +4019,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 				AddRow(101, 3, nil))
 		mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).
 			WithArgs(int64(2), int64(30)).
@@ -4040,7 +4040,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).WillReturnError(SpxErr)
 		mock.ExpectRollback()
@@ -4058,7 +4058,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model", "generated_at"}))
@@ -4079,7 +4079,7 @@ func TestSpxCopyMapAndCategoryFailuresReleaseClaim(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model", "generated_at"}))
@@ -4118,7 +4118,7 @@ func TestSpxCopyExecuteHappyPathLandsPhotos(t *testing.T) {
 	// assessments: source → fill-empty lookup → insert
 	mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 		WithArgs(int64(5), int64(30)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 			AddRow(101, 3, "catatan lapangan"))
 	mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).
 		WithArgs(int64(2), int64(30)).
@@ -5103,7 +5103,7 @@ func TestSpxCopyMapAndCategoryRowReadFailures(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 				AddRow(101, 3, nil))
 		mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).
 			WithArgs(int64(2), int64(30)).
@@ -5124,7 +5124,7 @@ func TestSpxCopyMapAndCategoryRowReadFailures(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 				AddRow(101, 3, nil))
 		rows := sqlmock.NewRows([]string{"session_activity_id"}).
 			AddRow(61).
@@ -5153,7 +5153,7 @@ func TestSpxCopyDuplicateTolerantInserts(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 				AddRow(101, 3, nil))
 		mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).
 			WithArgs(int64(2), int64(30)).
@@ -5190,7 +5190,7 @@ func TestSpxCopyDuplicateTolerantInserts(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model",
@@ -5226,7 +5226,7 @@ func TestSpxCopyDuplicateTolerantInserts(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model",
@@ -5261,7 +5261,7 @@ func TestSpxCopyDuplicateTolerantInserts(t *testing.T) {
 		SpxCopyDefaultMaps(mock, 2)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model",
@@ -5303,7 +5303,7 @@ func TestSpxCopyInsertFailuresReleaseClaim(t *testing.T) {
 		setup(t, mock, key)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model",
@@ -5326,7 +5326,7 @@ func TestSpxCopyInsertFailuresReleaseClaim(t *testing.T) {
 		setup(t, mock, key)
 		mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 			WithArgs(int64(5), int64(30)).
-			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}))
+			WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}))
 		mock.ExpectQuery(q("FROM narratives n")).
 			WithArgs(int64(5), int64(30)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "text", "model",

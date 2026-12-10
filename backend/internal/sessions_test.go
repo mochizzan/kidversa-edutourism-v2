@@ -830,7 +830,7 @@ func expectCopyPrologue(mock sqlmock.Sqlmock, key, tgtStatus string, tgtProgram,
 }
 
 // TestCopyExecuteKeepsFilledTargetCells: fill-empty never overwrites — the
-// existing target cell skips its INSERT (kept stars) and unmatched source
+// existing target cell skips its INSERT (kept level) and unmatched source
 // activities skip too; the response reports honest copied/skipped counts.
 func TestCopyExecuteKeepsFilledTargetCells(t *testing.T) {
 	s, mock := newTestServer(t)
@@ -852,7 +852,7 @@ func TestCopyExecuteKeepsFilledTargetCells(t *testing.T) {
 	// activity 102 has no target twin → skip. No INSERT is ever issued.
 	mock.ExpectQuery(q("JOIN session_activities sa ON sa.id = a.session_activity_id")).
 		WithArgs(int64(5), int64(30)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_id", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_id", "level", "note"}).
 			AddRow(101, 3, nil).
 			AddRow(102, 4, nil))
 	mock.ExpectQuery(q("SELECT session_activity_id FROM assessments")).

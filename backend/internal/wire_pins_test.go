@@ -528,16 +528,16 @@ func TestWirePinDashboardAnalytics(t *testing.T) {
 	res := doReq(t, app, "GET", "/api/dashboard/analytics", "", h)
 	data := requireDataEnvelope(t, res).(map[string]any)
 	require.ElementsMatch(t, []string{
-		"period", "star_distribution", "topics", "sessions", "facilitators",
+		"period", "level_distribution", "topics", "sessions", "facilitators",
 	}, mapKeys(data), "dashboard analytics must match contracts-shapes.md exactly")
 
-	star := data["star_distribution"].([]any)[0].(map[string]any)
-	require.ElementsMatch(t, []string{"stars", "count"},
-		mapKeys(star), "star_distribution rows must match contracts-shapes.md")
+	level := data["level_distribution"].([]any)[0].(map[string]any)
+	require.ElementsMatch(t, []string{"level", "count"},
+		mapKeys(level), "level_distribution rows must match contracts-shapes.md")
 
 	topic := data["topics"].([]any)[0].(map[string]any)
 	require.ElementsMatch(t, []string{
-		"topic_id", "name", "assessed", "total", "avg_stars",
+		"topic_id", "name", "assessed", "total", "avg_level",
 	}, mapKeys(topic), "analytics topic rows must match contracts-shapes.md")
 
 	sess := data["sessions"].([]any)[0].(map[string]any)

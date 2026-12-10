@@ -1,5 +1,22 @@
 # 03 — Features
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-11-29] AI-assisted mission selection
@@ -280,19 +297,19 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 ## F-09 Assessment [FAS owner; ADMIN/SA read/manage]
 
 - Path: Session → own Group → Child → per-activity card
-  (`PUT P/activities/:said {stars:1-4, note?}`, `said` =
+  (`PUT P/activities/:said {level:0-3, note?}`, `said` =
   `session_activities.id`, P = `/api/sessions/:sid/topics/:stid/children/:cid`). Partial saves allowed; per-card save state;
   progress dots. Upsert single-row atomic; two writers LWW (accepted;
   single-owner makes rare; ADMIN overwrite intentional). Every write
   sets `assessor_id` = caller id (report/historical attribution after
   facilitator delete uses this + `activity_name_snap`).
-- Finished: stars/notes 200 `SESSION_LOCKED` (read-only banner +
+- Finished: levels/notes 200 `SESSION_LOCKED` (read-only banner +
   disabled inputs); photos still free.
 - Foreign group (FAS): 200 `NOT_OWNER` (UI thumbnail only).
 - Completion (derived, never stored): child×topic complete ⇔ all its
-  activities starred → topic badge (if defined); all topics → program
-  badge (if defined). Star VALUES ignored (completion-only). Badges are
-  derived live — never copied by copy-data (round 6); once copied stars
+  activities assessed → topic badge (if defined); all topics → program
+  badge (if defined). Level VALUES ignored (completion-only). Badges are
+  derived live — never copied by copy-data (round 6); once copied levels
   complete a topic/program, its badge appears automatically.
 
 ## F-10 Photo & consent
@@ -318,10 +335,10 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   PENDING`; repeat returns 200 `{data:{decision, already:true}}`
   — idempotent success, no error). Permanent (no revote).
 - Tolak/locked: no upload/capture/view for that child+session (all
-  topics, all roles; API 200 `CONSENT_LOCKED`); stars/notes still work;
+  topics, all roles; API 200 `CONSENT_LOCKED`); levels/notes still work;
   report generatable without photo (section hidden). DITOLAK deletes ALL
   photo rows + files for that child+session INCLUDING copied photos
-  (round 6); copied stars/notes/narratives/missions stay.
+  (round 6); copied levels/notes/narratives/missions stay.
 - Setuju: gallery unlocks permanently for that child+session.
 - Photos: `POST P/photos` multipart (frame optional, program-linked
   only). Pembaruan 2026-10-11 (client side validation only): the client
@@ -353,7 +370,7 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
 
 - Per child per topic: `POST P/narrative` (Idempotency-Key; P =
   `/api/sessions/:sid/topics/:stid/children/:cid`) sends
-  (name, age, session, topic, date, activities+stars+notes) rendered
+  (name, age, session, topic, date, activities+levels+notes) rendered
   into `prompts/narrative/user.md` (strings.Replace) with
   `prompts/narrative/system.md` (pembaruan 2026-11-29 — file dipindah ke
   subfolder) pasted VERBATIM as the system instruction (system.md carries no
@@ -389,7 +406,7 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   is NEVER gated (admin/FAS/SA previews stay open; public render is
   never gated — links cannot exist while incomplete). Compose
   gating = client-side readiness UI driven by `GET P/readiness` (lists
-  unstarred activities) — the compose screen itself makes no gated
+  unassessed activities) — the compose screen itself makes no gated
   server call.
 - Compose: `ReportView` preview (plain CSS), mission picker (≤4, Tx;
   OPENED and FINISHED, DRAFT → 200 `SESSION_LOCKED`, decision 75),
@@ -428,7 +445,7 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   Link-only (no file bytes touch the server). Failures retryable
   per item; manual URL-copy fallback always available.
 - Content (ID only): logo, profile, names, AI summary, missions,
-  attestation, outcomes (activities+stars), badges, candidate photo.
+  attestation, outcomes (activities+levels), badges, candidate photo.
 
 ### F-12.1 Report Layout — A4 Fixed (REQUIRED — user-confirmed 2026-10-09)
 
@@ -466,7 +483,7 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   ACTIVE REPORT link `revoked_at IS NULL`; drafted + shared counts ONCE;
   SAME definition as the SA school-summary below — see 02§2b), assessment
   progress/session, pending approvals. Analytics: totals per period (7d/30d/all), star
-  distribution (per-school global BB/MB/BSH/BSB + per-topic aggregate —
+  distribution (per-school global Belum/Mulai/Bisa/Mandiri + per-topic aggregate —
   per-activity histogram OUT of MVP, decision 66), per-session progress, facilitator
   activity. Plain SQL aggregates; EVENT-DRIVEN round 7:
   `stats.changed` (server aggregator tick 5–10 s, not per-mutation) →
@@ -512,10 +529,10 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   Re-runnable per source (fill-empty is idempotent, safe to repeat for
   another source).
 - Semantics (binding): FILL-EMPTY ONLY — target cells that already have
-  stars are kept. Topic/activity matching BY master `topic_id` /
+  levels are kept. Topic/activity matching BY master `topic_id` /
   `activity_id` (not names): unmatched target topics/activities (added or
   removed in the new session) stay empty for fresh assessment.
-- Copied: stars + notes per matched activity (`assessor_id` = copier id,
+- Copied: levels + notes per matched activity (`assessor_id` = copier id,
   new rows in target snapshot); narratives per matched topic ONLY if
   target narrative empty (copies text + model, `generated_by` = copier);
   mission picks per matched topic ONLY if target has 0 picks AND each
@@ -532,17 +549,17 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   stays locked until Setuju).
 - NEVER copied: consent rows/links, public report/gallery links,
   `wa_outbox` rows. Badges NEVER copied (derived completion-only —
-  recompute automatically once copied stars complete a topic/program).
+  recompute automatically once copied levels complete a topic/program).
 - Consent interaction (round 6): if the parent later responds DITOLAK on
   the target session, ALL copied photo rows + files for that
   child+session are deleted (same as Tolak semantics); copied
-  stars/notes/narratives/missions REMAIN (facilitator data, not consent
+  levels/notes/narratives/missions REMAIN (facilitator data, not consent
   data).
 - Guards: ADMIN/SA only (FAS → 200 `FORBIDDEN_ROLE`); source unknown or
   cross-school → 200 `NOT_FOUND` (no-leak, same shape); same school but
   different program → 200 `VALIDATION`; inactive
   child → 200 `CHILD_INACTIVE`; target FINISHED → 200 `SESSION_LOCKED`
-  for the ENTIRE copy (stars/notes/narratives/missions AND photos all
+  for the ENTIRE copy (levels/notes/narratives/missions AND photos all
   blocked — the photo part never runs, nothing is copied); source may be
   any status (Draft/Opened/Finished — partial source copies what exists).
 - One Tx per execution (assessments + narratives + missions + photo rows;
@@ -608,7 +625,7 @@ Conventions: `[ROLE: SA/ADMIN/FAS]` = who may use. All school-scoped.
   missions from the Mission Bank restricted to the session's CURRENT program
   AND linked to the session topic's master topic (decision 78). Context:
   program name, topic name, child name + age, per-activity context from the
-  existing 1–4 star values using the BB/MB/BSH/BSB level labels, and all
+  existing 0–3 levels using the Belum/Mulai/Bisa/Mandiri labels, and all
   candidate mission IDs + names (decision 79). Model output is a strict JSON
   array `[{"id":12,"probability":85},...]` — independent integer probability
   0–100, at most 4 entries, no prose/fence (decision 80).

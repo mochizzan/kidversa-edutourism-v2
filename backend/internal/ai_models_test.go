@@ -68,14 +68,14 @@ func TestGeminiRoundRobinFallsBackToHealthyModel(t *testing.T) {
 	}))
 
 	// First request starts at model #0 (busy) and falls through to #1.
-	text, model, err := s.generateNarrativeWithModel("Ani", 5, "Sesi", "Topik", "2026-01-02", "1 BSB - rajin")
+	text, model, err := s.generateNarrativeWithModel("Ani", 5, "Sesi", "Topik", "2026-01-02", "1 Mandiri - rajin")
 	require.NoError(t, err)
 	require.Equal(t, "Narasi dari model cadangan.", text)
 	require.Equal(t, "gemini-3.5-flash-lite", model)
 	require.Len(t, posts, 2)
 
 	// Second request rotates to model #1 first: no wasted attempt.
-	text, model, err = s.generateNarrativeWithModel("Ani", 5, "Sesi", "Topik", "2026-01-02", "1 BSB - rajin")
+	text, model, err = s.generateNarrativeWithModel("Ani", 5, "Sesi", "Topik", "2026-01-02", "1 Mandiri - rajin")
 	require.NoError(t, err)
 	require.Equal(t, "Narasi dari model cadangan.", text)
 	require.Equal(t, "gemini-3.5-flash-lite", model)

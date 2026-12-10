@@ -1,5 +1,22 @@
 # 05 — Data
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-11-29] AI-assisted mission selection
@@ -51,7 +68,7 @@ Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi +
 
 - Zero FK constraints: every reference is a loose `BIGINT UNSIGNED`,
   enforced in app code. Domain CHECKs (badge both-or-neither, age range,
-  stars 1–4, end>start) live in DDL as documented in §2 AND are
+  level 0–3, end>start) live in DDL as documented in §2 AND are
   re-validated in `validate.go` (defence in depth; API returns 200
   `VALIDATION` before the DB ever rejects). Snapshots/duplication over
   normalisation.
@@ -193,7 +210,7 @@ child_name_snap*, school_id*, `UNIQUE(child_id,session_id)`,
 `INDEX(session_id,group_id)`.
 
 `assessments`: session_id*, session_activity_id* (loose),
-child_id*, school_id*, stars* `TINYINT CHECK 1–4`, note TEXT NULL,
+child_id*, school_id*, level* `TINYINT CHECK 0–3`, note TEXT NULL,
 activity_name_snap*, child_name_snap*, assessor_id (loose, NULL kept),
 updated_at. `UNIQUE(session_activity_id,child_id)`,
 `INDEX(session_id,child_id)`. Upsert atomic; LWW accepted.
@@ -304,7 +321,7 @@ school_id*, response JSON MEDIUMTEXT, created_at,
 - Session create req `{program_id,name,description,date,start_time?,
   end_time?,location,groups:[{name,facilitator_id,child_ids[]}]}` →
   `{data:{session_id}}`.
-- Assessment req `{stars:1-4, note?}` (PUT, per activity).
+- Assessment req `{level:0-3, note?}` (PUT, per activity).
 - Copy candidates → `{data:[{session_id, session_name, session_date,
   status, counts:{assessments, narratives, missions, photos}}]}` (ordered
   FINISHED-first then latest date). Copy execute req
@@ -366,7 +383,7 @@ school_id*, response JSON MEDIUMTEXT, created_at,
 - Prompt folder restructure (2026-11-29, F-18 — NO schema change): narrative
   files moved to `prompts/narrative/{system,user}.md`; new
   `prompts/mission-selection/{system,user}.md` supplies the system instruction
-  and rendered variables (program/topic/child/stars/candidate ID+name list)
+  and rendered variables (program/topic/child/levels/candidate ID+name list)
   for `POST P/missions/suggest`. No new table/column and no migration.
 - WA text: `wa_report.md` / `wa_consent.md` + `PUBLIC_WEB_BASE_URL` +
   `/view/…?token=`.

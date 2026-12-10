@@ -77,7 +77,7 @@ func baExpectAuthAndClaim(mock sqlmock.Sqlmock) {
 }
 
 func baAssessmentRows() *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+	return sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 		AddRow("Menggambar Peta", 3, "Catatan bagus")
 }
 
@@ -99,7 +99,7 @@ func baExpectNarrativeGates(mock sqlmock.Sqlmock, cid, stid int64, assessments b
 			AddRow("Sesi A", fixedTS, "Topik A"))
 	mock.ExpectQuery(q("FROM sessions WHERE id = ? AND school_id = ?")).
 		WithArgs(int64(2), int64(1)).WillReturnRows(statusRows("OPENED"))
-	rows := sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"})
+	rows := sqlmock.NewRows([]string{"activity_name_snap", "level", "note"})
 	if assessments {
 		rows.AddRow("Menggambar Peta", 3, "Catatan bagus")
 	}

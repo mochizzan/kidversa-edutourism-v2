@@ -1,5 +1,22 @@
 # 06 — Errors and Edge Cases
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-11-29] AI-assisted mission selection
@@ -74,14 +91,14 @@ All rows: HTTP 200 (except INTERNAL → 500).
 | E7 | SCHOOL_MISMATCH | `X-School-ID` ≠ JWT claim for a NON-SA member (tampered/forged header) or a malformed header; SA with a valid school header is always accepted (switcher semantics) — SA to an inactive/deleted school → 200 SCHOOL_INACTIVE | "school changed, reloading" | SA: client reloads context + re-switch; non-SA: client clears to own school from JWT claim; both logged as auth-anomaly |
 | E8 | FORBIDDEN_ROLE | wrong role for endpoint (incl. FAS consent-send, FAS children mutate, non-SA school admin) | "no access" | switch account / hide button |
 | E9 | NOT_OWNER | facilitator touches foreign group/child | thumbnail only | open own group |
-| E10 | SESSION_LOCKED | wrong-STATE call by a single writer (stars/notes write on Draft or Finished; narrative POST/PATCH and mission PUT on Draft — report content is writable on Opened and Finished, decision 75; session metadata write outside Draft; snapshot/program write in any status; DELETE on Opened; close-on-Draft) — decided by a status RE-READ after the guarded UPDATE hits 0 (expected≠current and no rival transition: current state itself forbids the op) | read-only notice | open/close in the allowed state first |
+| E10 | SESSION_LOCKED | wrong-STATE call by a single writer (levels/notes write on Draft or Finished; narrative POST/PATCH and mission PUT on Draft — report content is writable on Opened and Finished, decision 75; session metadata write outside Draft; snapshot/program write in any status; DELETE on Opened; close-on-Draft) — decided by a status RE-READ after the guarded UPDATE hits 0 (expected≠current and no rival transition: current state itself forbids the op) | read-only notice | open/close in the allowed state first |
 | E11 | STATE_CONFLICT | concurrent status transition lost (guarded `UPDATE…WHERE status` hit 0 AND re-read shows status already moved to the wanted-or-beyond state by a rival) — decided by the same re-read (rival won the race) | "changed elsewhere, reloaded" | reload session |
 | E12 | CHILD_DUPLICATE | child in 2 groups same session | blocked with names | remove from one |
 | E13 | PROGRAM_INCOMPLETE | program w/o topics/activities into session | blocked with reason | complete master |
 | E14 | GROUP_WITHOUT_FACILITATOR | open with ownerless group / assessment with missing owner | blocked list | assign owner |
 | E15 | PHOTO_LIMIT | 11th photo (Tx count) | "max 10, delete or replace" | delete/pick |
 | E16 | CONSENT_LOCKED | photo op while locked/rejected | "waiting parent approval" + resend (ADMIN/SA) | send consent |
-| E17 | REPORT_INCOMPLETE | single/batch SEND or PUBLIC-LINK CREATE with unstarred activities (GET P/report + admin/FAS/SA preview never gated; compose gating is client-side readiness UI per 03 F-12; public render never gated — links cannot exist while incomplete, decision 64) | missing list | finish assessing |
+| E17 | REPORT_INCOMPLETE | single/batch SEND or PUBLIC-LINK CREATE with unassessed activities (GET P/report + admin/FAS/SA preview never gated; compose gating is client-side readiness UI per 03 F-12; public render never gated — links cannot exist while incomplete, decision 64) | missing list | finish assessing |
 | E18 | NOTHING_TO_NARRATE | narrative with zero assessments | "assess first" | assess first |
 | E19 | MISSION_LIMIT | 5th mission pick | "max 4" | unpick one |
 | E20 | AI_FAILED | Gemini error/timeout/limit | "AI failed" + Retry, old kept | retry later |
@@ -322,7 +339,7 @@ connection state is reported inside `data`.
   flag is ONLY for TRUE rows whose file is gone; stuck FALSE rows >24 h
   are deleted row+files by the janitor). Source FINISHED vs target OPENED allowed (reads any status); target
   FINISHED → the ENTIRE copy is rejected (`SESSION_LOCKED`):
-  stars/notes/narratives/missions AND photos all blocked — the photo
+  levels/notes/narratives/missions AND photos all blocked — the photo
   part never runs, nothing is copied; unmatched target topics/activities stay
   empty (added-topic case → fresh assessment required, never auto-filled);
   re-run same key → original counts (no double-copy — fill-empty is

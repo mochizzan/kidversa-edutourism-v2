@@ -132,7 +132,7 @@ func (s *Server) gatherMissionSelectionContext(ctx context.Context, school, sid,
 	// Assessment block: EXACT narrative line format. A dash means "no note".
 	aTCond, aTArgs := schoolCond(school, "a.school_id")
 	aRows, err := s.db.QueryContext(ctx,
-		`SELECT sa.activity_name_snap, a.stars, a.note
+		`SELECT sa.activity_name_snap, a.level, a.note
 		 FROM assessments a
 		 JOIN session_activities sa ON sa.id = a.session_activity_id
 		 WHERE a.session_id = ? AND a.child_id = ? AND sa.session_topic_id = ?`+
@@ -144,9 +144,9 @@ func (s *Server) gatherMissionSelectionContext(ctx context.Context, school, sid,
 	var lines []string
 	for aRows.Next() {
 		var name string
-		var stars int
+		var level int
 		var note sql.NullString
-		if err := aRows.Scan(&name, &stars, &note); err != nil {
+		if err := aRows.Scan(&name, &level, &note); err != nil {
 			aRows.Close()
 			return nil, "", err
 		}
@@ -154,8 +154,8 @@ func (s *Server) gatherMissionSelectionContext(ctx context.Context, school, sid,
 		if note.Valid && strings.TrimSpace(note.String) != "" {
 			n = strings.ReplaceAll(strings.TrimSpace(note.String), "\n", " ")
 		}
-		lines = append(lines, "- Kegiatan: "+name+" | Bintang: "+strconv.Itoa(stars)+
-			"/4 | Tingkat: "+starLabel(stars)+" | Catatan fasilitator: "+n)
+		lines = append(lines, "- Kegiatan: "+name+" | Tingkat: "+levelLabel(level)+
+			" | Catatan fasilitator: "+n)
 	}
 	if err := aRows.Err(); err != nil {
 		aRows.Close()

@@ -1,5 +1,22 @@
 # 04 — Flows
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-11-29] AI-assisted mission selection
@@ -272,16 +289,16 @@ lists refetch.
 ## FL-09 Assessment [FAS owner (+ADMIN/SA)]
 
 `PUT /api/sessions/:sid/topics/:stid/children/:cid/activities/:said
-{stars:1-4, note?}` (prefix P, no `:gid` — ownership resolved server-side;
+{level:0-3, note?}` (prefix P, no `:gid` — ownership resolved server-side;
 partial ok). Checks: session Opened? caller is owner (via membership) or
 ADMIN/SA? group has an active owner? → upsert (single-row atomic, LWW
 accepted); group without active owner (e.g. owner deactivated after
 open) → 200 `GROUP_WITHOUT_FACILITATOR` (03 F-08 / 06 E14).
-Client StarInput BB–BSB + per-card state + progress. Derived: topic
-complete ⇔ all activities starred → badge (if defined); all topics →
+Client LevelInput (Belum/Mulai/Bisa/Mandiri) + per-card state + progress. Derived: topic
+complete ⇔ all activities assessed → badge (if defined); all topics →
 program badge (values ignored). Finished → 200 `SESSION_LOCKED`
 (read-only banner); DRAFT (not opened yet) → 200 `SESSION_LOCKED` (same
-code — no assessment before open); stars outside 1–4 or note >2000 chars
+code — no assessment before open); levels outside 0–3 or note >2000 chars
 → 200 `VALIDATION`; foreign group (FAS) → 200 `NOT_OWNER`; unknown →
 200 `NOT_FOUND`. Realtime (round 7): commit publishes
 `assessment.changed` + `readiness.changed {complete}`; other tabs
@@ -347,7 +364,7 @@ gallery permanently; Tolak/locked HIDES photos immediately (all roles —
 gallery/API return locked, rows + files still on disk for the respond
 instant) AND deletes in the same respond scope: photo rows deleted in Tx,
 files deleted after commit before `consent.changed` publish (original +
-copied ALL for that child+session — same rule as 03 F-15/04 FL-16; stars/notes/
+copied ALL for that child+session — same rule as 03 F-15/04 FL-16; levels/notes/
 narratives/missions stay; crash-mid-delete residue swept hourly, never
 announced). Notes/report continue
 unaffected. Bad/revoked → 200 `TOKEN_INVALID`. WA down → 200
@@ -360,7 +377,7 @@ that token's stream (page shows recorded state without refresh).
 
 `POST P/narrative` (Idempotency-Key; full path
 `/api/sessions/:sid/topics/:stid/children/:cid/narrative`): gather
-snapshot names + stars + notes → render `prompts/narrative/user.md`
+snapshot names + levels + notes → render `prompts/narrative/user.md`
 (`strings.Replace`, no HTML-escape of prompt) + paste
 `prompts/narrative/system.md` VERBATIM as system instruction (no
 placeholders — decision 63; files moved to the subfolder 2026-11-29) → `POST
@@ -385,7 +402,7 @@ other tabs refetch `GET P/narrative`.
 ## FL-13 Report compose → export → links → WA (link-only) [FAS own-groups; ADMIN all-school; SA active-school]
 
 Gate: the CLIENT readiness UI reads `GET P/readiness` and blocks compose
-until all starred; the server-side 200 `REPORT_INCOMPLETE` + missing
+until all assessed; the server-side 200 `REPORT_INCOMPLETE` + missing
 list fires on the SEND paths — `POST P/send-report` + batch items
 (per-topic, others still send; 03 F-12) — AND on public-link creation
 — `POST P/public-links` is rejected entirely while incomplete
@@ -433,7 +450,7 @@ open parent pages receive public `report.changed` / `gallery.changed`
 open/finished, reports issued (= DISTINCT report cards — one per
 session/topic/child with a narrative or an ACTIVE REPORT link —
 same definition in the SA school-summary, 02§2b), progress/
-session, pending approvals; star distribution; facilitator activity.
+session, pending approvals; level distribution; facilitator activity.
 Plain SQL, no OLAP; EVENT-DRIVEN round 7: server aggregator ticks 5–10 s
 (not per-mutation) and publishes `stats.changed`; client refetches on
 SSE signal only (no data-age guard, no mount/focus refetch, and NOT an
@@ -491,10 +508,10 @@ counts, accepted race (decision 67) — re-run copies the remainder;
 source unknown or
 cross-school → 200 `NOT_FOUND` (no-leak); same school but different
 program → 200 `VALIDATION`; inactive child → 200 `CHILD_INACTIVE`; target FINISHED →
-200 `SESSION_LOCKED` for the ENTIRE copy (stars/notes/narratives/
+200 `SESSION_LOCKED` for the ENTIRE copy (levels/notes/narratives/
 missions AND photos all blocked — the photo part never runs, nothing is
 copied); match topics by master `topic_id`, activities by master
-`activity_id`; fill-empty only (existing target stars kept; narratives
+`activity_id`; fill-empty only (existing target levels kept; narratives
 only-if-empty; missions only-if-zero-and-linked; photos only-if-target-
 topic-zero, `io.Copy` files to new paths, cap 10 in Tx; the candidate
 FLAG never transfers — the candidate photo copies as a normal photo,
@@ -504,7 +521,7 @@ recompute. Response 200
 `{data:{copied:{assessments, narratives, missions, photos}, skipped:{...}}}`;
 same key replay returns original counts. Later DITOLAK on target →
 ALL photo rows + files for that child+session deleted (original +
-copied — same rule as FL-11; stars/notes/
+copied — same rule as FL-11; levels/notes/
 narratives/missions stay). Realtime (round 7): commit publishes
 `member.changed` (already, at add time) + `copy.completed`; other tabs
 refetch the target session (assessments + readiness + photos); copied
@@ -638,8 +655,8 @@ inactive child → 200 `CHILD_INACTIVE` → status pre-read (DRAFT → 200
 restricted to the session's CURRENT program AND missions linked to the
 session topic's master topic; zero candidates → 200 `VALIDATION`
 (existing code deliberately reused, no Gemini call, no write). Otherwise
-assemble program name, topic name, child name + age, per-activity 1–4 stars
-as BB/MB/BSH/BSB levels, and all candidate IDs + names → render
+assemble program name, topic name, child name + age, per-activity 0–3 levels
+as Belum/Mulai/Bisa/Mandiri levels, and all candidate IDs + names → render
 `prompts/mission-selection/{system,user}.md` → Gemini `generateContent`
 (15 s). Strict parse of `[{"id":12,"probability":85},...]` (integer
 0–100, ≤4); prose/fence/out-of-range/error → 200 `AI_FAILED` with old

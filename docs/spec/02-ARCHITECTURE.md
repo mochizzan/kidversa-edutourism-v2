@@ -1,5 +1,22 @@
 # 02 — Architecture
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-11-29] AI-assisted mission selection
@@ -301,7 +318,7 @@ sessions (same school) containing the child
 `[{session_id, session_name, session_date, status, counts}]`; `POST
 /api/sessions/:sid/children/:cid/copy {source_session_id}` (Idempotency-Key;
 fill-empty only: unmatched target topics/activities stay empty; copies
-stars+notes with `assessor_id`=copier, narratives only-if-empty, mission
+levels+notes with `assessor_id`=copier, narratives only-if-empty, mission
 picks only-if-zero-and-linked, photo files physically to new paths only
 when target topic has 0 photos; consent/links/`wa_outbox` never copied;
 badges derived, never copied).
@@ -318,7 +335,7 @@ server-side via membership lookup (`session_members` → `session_groups`);
 no `:gid` appears in these URLs (group ops live under `/groups`).
 FAS touching a foreign child → 200 `NOT_OWNER`.
 
-Assessment (prefix P): `PUT P/activities/:said {stars:1-4, note?}`
+Assessment (prefix P): `PUT P/activities/:said {level:0-3, note?}`
 (`said`=`session_activities.id`, note ≤2000 chars else 200 `VALIDATION`),
 `GET P/assessments` (this topic, this child),
 `GET /api/sessions/:sid/progress` (whole-session matrix).
@@ -483,7 +500,7 @@ ignored without request):
 | `session.deleted` | Draft/Finished wipe commit | session list (drop row) + close detail if open |
 | `group.changed` | group create / PATCH / delete | `GET /api/sessions/:id` groups section |
 | `member.changed` | member add AND member remove — `copy_available` hint recomputed server-side at publish on BOTH (child in other same-program sessions?) | groups section + (if modal trigger) `GET …/copy-candidates` |
-| `assessment.changed` | PUT stars+note commit | `GET P/assessments` + `GET P/readiness` |
+| `assessment.changed` | PUT level+note commit | `GET P/assessments` + `GET P/readiness` |
 | `photo.changed` | photo row commit + file durable (see honest-file rule) / delete / candidate set | `GET P/photos` (bytes from `/uploads/…` only) |
 | `narrative.changed` | generate upsert / manual PATCH | `GET P/narrative` |
 | `mission-pick.changed` | `PUT P/missions` replace-set + `POST P/missions/suggest` auto-save (post-commit) | `GET P/missions` |
@@ -562,7 +579,7 @@ components/: AppLayout (antd Layout.Header + Drawer; school-switcher SA-only),
   SettingsModal (language selector with `country-flag-icons` flags —
   decision 40; profile edit), PageHeader,
   ConfirmDialog (antd Modal with typed-text variant for school/finished/child wipes),
-  StatusChip (antd Tag for Draft/Opened/Finished only), StarInput,
+  StatusChip (antd Tag for Draft/Opened/Finished only), LevelInput,
   Pager (Pager.tsx — page-size selector 20/50/100/1000, used by every
   list page),
   WaStatusBadge (antd Badge for SA/ADMIN dashboard; green/red from `wa.changed`
@@ -783,7 +800,7 @@ kidversa-edutourism-v2/
 │       ├── assets/
 │       ├── lib/                   # api.ts stream.ts auth.tsx i18n.ts + helpers
 │       ├── components/            # AppLayout, Protected, ConfirmDialog, StatusChip,
-│       │                          #   StarInput, Pager, WaStatusBadge, PhotoCapture,
+│       │                          #   LevelInput, Pager, WaStatusBadge, PhotoCapture,
 │       │                          #   StreamGate, TokenCountdown, SettingsModal, PageHeader
 │       ├── pages/<group>/         # route-level pages; each of the 17 groups MUST own routes.tsx:
 │       │                          #   activities, assessment, auth, children, consent, dashboard,

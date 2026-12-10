@@ -1137,7 +1137,7 @@ func TestMscDashboardAnalyticsDistributionFailures(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := sessionAdminHeaders(t, s, mock)
-		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY stars")).
+		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY level")).
 			WithArgs(int64(1)).
 			WillReturnError(errors.New("dial tcp: connection refused"))
 		res := doReq(t, app, "GET", "/api/dashboard/analytics", "", h)
@@ -1148,7 +1148,7 @@ func TestMscDashboardAnalyticsDistributionFailures(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := sessionAdminHeaders(t, s, mock)
-		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY stars")).
+		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY level")).
 			WithArgs(int64(1)).
 			WillReturnRows(MscShortRow(1))
 		res := doReq(t, app, "GET", "/api/dashboard/analytics", "", h)
@@ -1159,9 +1159,9 @@ func TestMscDashboardAnalyticsDistributionFailures(t *testing.T) {
 		s, mock := newTestServer(t)
 		app := newTestApp(t, s)
 		h := sessionAdminHeaders(t, s, mock)
-		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY stars")).
+		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY level")).
 			WithArgs(int64(1)).
-			WillReturnRows(MscErrRows([]string{"stars", "count"},
+			WillReturnRows(MscErrRows([]string{"level", "count"},
 				[]any{1, int64(2)}, 0))
 		res := doReq(t, app, "GET", "/api/dashboard/analytics", "", h)
 		requireErrEnvelope(t, res, CodeDBUnavailable)
@@ -1172,9 +1172,9 @@ func TestMscDashboardAnalyticsTopicAggFailures(t *testing.T) {
 	const win = " AND a.updated_at >= NOW() - INTERVAL 7 DAY"
 
 	expectDist := func(mock sqlmock.Sqlmock) {
-		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY stars")).
+		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY level")).
 			WithArgs(int64(1)).
-			WillReturnRows(sqlmock.NewRows([]string{"stars", "count"}).AddRow(1, int64(2)))
+			WillReturnRows(sqlmock.NewRows([]string{"level", "count"}).AddRow(1, int64(2)))
 	}
 
 	t.Run("topic totals query failure is DB_UNAVAILABLE", func(t *testing.T) {
@@ -1219,9 +1219,9 @@ func TestMscDashboardAnalyticsWindowAndFacilitatorFailures(t *testing.T) {
 	const win = " AND a.updated_at >= NOW() - INTERVAL 7 DAY"
 
 	expectDistAndTopics := func(mock sqlmock.Sqlmock) {
-		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY stars")).
+		mock.ExpectQuery(q("WHERE a.school_id = ?" + win + " GROUP BY level")).
 			WithArgs(int64(1)).
-			WillReturnRows(sqlmock.NewRows([]string{"stars", "count"}).AddRow(1, int64(2)))
+			WillReturnRows(sqlmock.NewRows([]string{"level", "count"}).AddRow(1, int64(2)))
 		mock.ExpectQuery(q("SELECT st.topic_id, MAX(st.topic_name_snap), COUNT(sa.id)")).
 			WithArgs(int64(1)).
 			WillReturnRows(sqlmock.NewRows([]string{"topic_id", "name", "total"}).

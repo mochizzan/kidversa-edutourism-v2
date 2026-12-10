@@ -218,7 +218,7 @@ func TestNarrativeGenerateAIFailedStaysRecoverable(t *testing.T) {
 	expectNarrativeGates(mock)
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}).
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}).
 			AddRow("Aktivitas A", 3, "Catatan bagus"))
 	// The AI_FAILED envelope is recorded like any non-DB failure.
 	mock.ExpectExec(q("UPDATE idempotency_keys SET response = ?")).
@@ -239,7 +239,7 @@ func TestNarrativeNothingToNarrate(t *testing.T) {
 	expectNarrativeGates(mock)
 	mock.ExpectQuery(q("FROM assessments a")).
 		WithArgs(int64(2), int64(30), int64(5), int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "stars", "note"}))
+		WillReturnRows(sqlmock.NewRows([]string{"activity_name_snap", "level", "note"}))
 	mock.ExpectExec(q("UPDATE idempotency_keys SET response = ?")).
 		WithArgs(sqlmock.AnyArg(), int64(1), "POST "+narrativePostPath, "narr-2").
 		WillReturnResult(sqlmock.NewResult(0, 1))

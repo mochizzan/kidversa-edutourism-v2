@@ -1,5 +1,22 @@
 # 08 — Acceptance Criteria
 
+## [PEMBARUAN 2026-12-10] Assessment level scale 0-3 (menggantikan bintang 1-4)
+
+> **Current-state override.** `assessments.stars` has been RENAMED to
+> `assessments.level` (`TINYINT UNSIGNED NOT NULL`, `CHECK (level BETWEEN 0 AND 3)`)
+> by migration `0007_assessment_level.sql`; historic rows were remapped
+> `1->0, 2->1, 3->2, 4->3`. Levels: `0 = Belum` (Not yet started), `1 = Mulai`
+> (Beginning), `2 = Bisa` (Competent), `3 = Mandiri` (Independent). Level 0 is an
+> explicit stored value. Wire shapes use `level` (request `{level, note}`,
+> `assessmentJSON`, `reportOutcome`, progress-matrix `assessed`, analytics
+> `level_distribution: [{level,count}]` and `avg_level`) in place of every
+> `stars` / `starred` / `avg_stars` key. Completion stays presence-based: any
+> saved level, including 0, counts as assessed. The UI uses a highlighter-coded
+> 0-3 radio group (`LevelInput`) and report chips (red / yellow / green / blue);
+> BB/MB/BSH/BSB are retired. Star-based statements in the historical sections
+> below describe the pre-2026-12-10 system and are kept only for traceability.
+
+
 Status: DRAFT (2026-10-12; audit spek 5 dimensi selesai; pembaruan konsistensi + notifikasi antd terpasang)
 
 ## [PEMBARUAN 2026-11-29] AI-assisted mission selection
@@ -190,9 +207,9 @@ verification items tracked under decision 72). Every API assertion below means H
 
 ## Assessment & badges
 
-- Given owner saves stars+notes per activity Then 200 per card; partial
+- Given owner saves level+note per activity Then 200 per card; partial
   shows progress; completing all → topic badge in report (if defined);
-  all topics → program badge; all stars=1 still badges (completion-only).
+  all topics → program badge; all levels=0 still badges (completion-only).
 - Given non-member child When calling any per-child `P` op (assessment,
   photo, narrative, mission, report, public-link, send-report) Then 200
   `NOT_FOUND` (round 5 membership gate).
@@ -226,7 +243,7 @@ verification items tracked under decision 72). Every API assertion below means H
   and the client shows modal "Salin nilai dari Sesi X?" (dropdown +
   Ya/Tidak); cross-program sessions never listed (empty → no modal).
 - Given Ya with source When executed Then fill-empty only: existing
-  target stars kept; unmatched target topics/activities (added later)
+  target levels kept; unmatched target topics/activities (added later)
   stay empty; `assessor_id`/`generated_by` = copier; narratives
   only-if-empty; missions only-if-zero-and-linked; photo files physically
   copied to new paths only when target topic has 0 photos (cap 10 holds);
@@ -236,9 +253,9 @@ verification items tracked under decision 72). Every API assertion below means H
   but gallery stays locked until Setuju; Given later DITOLAK Then ALL
   photo rows + files for that child+session are deleted (original +
   copied) while
-  stars/notes/narratives/missions stay.
+  levels/notes/narratives/missions stay.
 - Given FINISHED target When copying Then ENTIRE copy rejected → 200
-  `SESSION_LOCKED` (stars/notes/narratives/missions AND photos all
+  `SESSION_LOCKED` (levels/notes/narratives/missions AND photos all
   blocked — the photo part never runs, nothing is copied); Given FAS When
   calling copy endpoints Then 200 `FORBIDDEN_ROLE`.
 
